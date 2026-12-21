@@ -55,7 +55,7 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
         }}
       >
         <textarea
-          autoFocus
+          autoFocus={window.matchMedia('(min-width: 761px)').matches}
           rows={3}
           value={text}
           placeholder="e.g. a sleepy rainy-day beat with soft piano and brushed drums"
