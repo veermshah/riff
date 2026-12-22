@@ -311,3 +311,29 @@ button.lcd.on { background: #0b0d11; border-color: var(--accent); color: var(--m
 .roll.wave { position: relative; }
 .wave-missing { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-size: 11.5px; color: var(--muted); line-height: 1; }
 .vocal-panel .seg button, .vocal-settings .seg button { padding: 4px 12px; }
+
+/* Phones: stack the composer under the song instead of squeezing both side by side */
+@media (max-width: 760px) {
+  .app { height: auto; min-height: 100%; }
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+  .topbar .title { flex: 1 1 120px; width: auto; min-width: 0; }
+  .topbar .spacer { display: none; }
+  .play { flex-shrink: 0; }
+  button.lcd { white-space: nowrap; }
+  .body { flex-direction: column; }
+  .chat { order: 2; width: 100%; border-right: none; border-top: 1px solid var(--line); }
+  .chat-log { max-height: 50vh; }
+  .main-col, .arrange { flex: 1 0 auto; overflow: visible; }
+  .main-col { width: 100%; }
+  .arrange { padding: 10px; }
+  .start { padding: 16px 4px; }
+  .track-head { flex-wrap: wrap; }
+  .track-name { flex: 1; width: auto; min-width: 90px; }
+  .track-buttons { width: 100%; margin-left: 0; }
+  .track-buttons input[type='range'] { flex: 1; width: auto; }
+  .kbd { overflow-x: auto; }
+  .lyrics { grid-template-columns: 1fr; }
+  .lyrics-edit { border-right: none; border-bottom: 1px solid var(--line); }
+  .lyrics-text { min-height: 220px; }
+  .modal { width: calc(100vw - 24px); }
+}

@@ -22,7 +22,9 @@ export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: 
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: 'smooth' })
+    // Scroll only the log: on phones scrollIntoView would drag the whole page down to the composer.
+    const log = end.current?.parentElement
+    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
   }, [turns, busy])
 
   const send = (p: string) => {
