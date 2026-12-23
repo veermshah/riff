@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { STEPS_PER_BAR, VOICES, type TuneSettings, type VocalTake, type VoiceId } from '@shared/song'
 import { VOICE_PRESETS } from '@shared/vocals/sing'
 import type { VocalAudio } from '../lib/engine'
+import { CloseIcon } from './Icons'
 
 interface Props {
   take: VocalTake
@@ -21,7 +22,7 @@ interface Props {
   onSolo: () => void
 }
 
-const VOCAL_COLOR = '#ff8a5c'
+const VOCAL_COLOR = '#ffcbe6'
 
 /** Peak per pixel column, for drawing the waveform. */
 function peaks(data: Float32Array, columns: number): Float32Array {
@@ -70,7 +71,7 @@ function Waveform({ take, audio, bars, bpm, playStep, height }: Pick<Props, 'tak
     g.scale(dpr, dpr)
     g.clearRect(0, 0, width, height)
     // Bar lines.
-    g.strokeStyle = 'rgba(255,255,255,0.06)'
+    g.strokeStyle = 'rgba(243,239,230,0.35)'
     for (let b = 1; b < bars; b++) {
       const x = Math.round((b / bars) * width) + 0.5
       g.beginPath()
@@ -78,7 +79,7 @@ function Waveform({ take, audio, bars, bpm, playStep, height }: Pick<Props, 'tak
       g.lineTo(x, height)
       g.stroke()
     }
-    g.fillStyle = 'rgba(255,138,92,0.12)'
+    g.fillStyle = 'rgba(243,239,230,0.12)'
     g.fillRect(x0, 0, w, height)
     if (cols) {
       g.fillStyle = VOCAL_COLOR
@@ -92,7 +93,7 @@ function Waveform({ take, audio, bars, bpm, playStep, height }: Pick<Props, 'tak
       }
     }
     if (playStep >= 0) {
-      g.fillStyle = 'rgba(255,255,255,0.7)'
+      g.fillStyle = '#f3efe6'
       g.fillRect(Math.round((playStep / total) * width), 0, 1, height)
     }
   }, [width, height, bars, cols, x0, w, playStep, total])
@@ -113,7 +114,7 @@ export function VocalRow(props: Props) {
     take.kind === 'generated'
       ? `Sung by ${VOICE_PRESETS[take.voice ?? 'aria'].label.split(' (')[0]}`
       : tune.on
-        ? 'Your voice · autotuned'
+        ? 'Your voice, autotuned'
         : 'Your voice'
 
   return (
@@ -139,7 +140,7 @@ export function VocalRow(props: Props) {
             title={`Volume ${Math.round(take.volume * 100)}%`}
             onChange={(e) => props.onUpdate({ volume: parseFloat(e.target.value) }, false)}
           />
-          <button className="icon" title="Delete take" onClick={props.onDelete}>✕</button>
+          <button className="icon" title="Delete take" aria-label="Delete take" onClick={props.onDelete}><CloseIcon /></button>
         </div>
       </div>
       {selected && (
@@ -174,7 +175,7 @@ export function VocalRow(props: Props) {
                 ))}
               </div>
               <button disabled={busy} onClick={() => props.onRevoice(take.voice ?? 'aria')} title="Sing it again on the current melody and tempo">
-                ↻ Re-sing
+                Sing it again
               </button>
             </>
           )}

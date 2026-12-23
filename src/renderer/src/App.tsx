@@ -23,6 +23,8 @@ import { VocalPanel } from './components/VocalPanel'
 import { VocalRow } from './components/VocalRow'
 import { SongSettings } from './components/SongSettings'
 import { Popover } from './components/Popover'
+import { Cassette } from './components/Cassette'
+import { KeycapIcon, MicIcon, PlayIcon, RedoIcon, SlidersIcon, StopIcon, UndoIcon } from './components/Icons'
 import { api } from './lib/api'
 
 type Turn = ChatTurn & { error?: boolean }
@@ -338,6 +340,10 @@ export default function App() {
     flash('New song. Undo (Ctrl+Z) brings the last one back.')
   }
 
+  const position = useCallback(() => engine.current?.position() ?? -1, [])
+  // Before there is a song or a conversation, the start screen has the page to itself.
+  const started = song.tracks.length > 0 || turns.length > 0
+
   const preview = (trackId: string, note: Note) => engine.current?.preview(trackId, note)
 
   // ---------------------------------------------------------------------------
@@ -502,18 +508,17 @@ export default function App() {
       <header className="topbar">
         <div className="brand">Riff</div>
         <button className={`play${playing ? ' on' : ''}`} onClick={togglePlay} title="Play / stop (Space)" disabled={!song.tracks.length && !showKeys}>
-          {playing ? '■' : '▶'}
+          {playing ? <StopIcon /> : <PlayIcon />}
         </button>
-        <input className="title" value={song.title} onChange={(e) => updateSong({ title: e.target.value }, false)} aria-label="Song title" />
-        {song.tracks.length > 0 && savedAt && <span className="saved" title="Your song is saved in this browser automatically">✓ Saved</span>}
+        {song.tracks.length > 0 && savedAt && <span className="saved" title="Your song is saved in this browser automatically">Saved</span>}
         <SongSettings song={song} onChange={updateSong} />
         <span className="spacer" />
-        <button onClick={history.undo} disabled={!history.canUndo} title="Undo (Ctrl+Z)">↶</button>
-        <button onClick={history.redo} disabled={!history.canRedo} title="Redo (Ctrl+Shift+Z)">↷</button>
-        <button className={showKeys ? 'on' : ''} onClick={() => setShowKeys((v) => !v)} title="Play with your keyboard (`)">🎹 Keys</button>
-        <button className={showVocals ? 'on' : ''} onClick={() => setShowVocals((v) => !v)} title="Record or generate vocals">🎤 Vocals</button>
-        <button onClick={newSong} disabled={!song.tracks.length && !turns.length} title="Start a new song">+ New</button>
-        <Popover className={song.tracks.length ? 'primary' : ''} label={exporting ? 'Rendering…' : 'Export ▾'} align="right" title="Download or save your song">
+        <button onClick={history.undo} disabled={!history.canUndo} className="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><UndoIcon /></button>
+        <button onClick={history.redo} disabled={!history.canRedo} className="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><RedoIcon /></button>
+        <button className={showKeys ? 'on' : ''} onClick={() => setShowKeys((v) => !v)} title="Play with your keyboard (`)"><KeycapIcon /> Keys</button>
+        <button className={showVocals ? 'on' : ''} onClick={() => setShowVocals((v) => !v)} title="Record or generate vocals"><MicIcon /> Vocals</button>
+        <button onClick={newSong} disabled={!song.tracks.length && !turns.length} title="Start a new song">New</button>
+        <Popover className={song.tracks.length ? 'primary' : ''} label={exporting ? 'Rendering…' : 'Export'} align="right" title="Download or save your song">
           {(close) => (
             <div className="menu">
               <button disabled={!song.tracks.length || exporting} onClick={() => { close(); exportAudio() }}>
@@ -532,10 +537,13 @@ export default function App() {
             </div>
           )}
         </Popover>
-        <button className="icon" onClick={() => setShowSettings('settings')} title="Settings">⚙</button>
+        <button className="icon" onClick={() => setShowSettings('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
 
       <div className="body">
+        {started && (
+        <div className="side">
+        <Cassette song={song} playing={playing} position={position} onTitle={(title) => updateSong({ title }, false)} />
         <ChatPanel
           turns={turns}
           busy={busy}
@@ -544,6 +552,8 @@ export default function App() {
           onSend={(p) => send(p)}
           onCancel={() => api.cancelCompose()}
         />
+        </div>
+        )}
         <div className="main-col">
         <nav className="tabs">
           <button className={tab === 'arrange' ? 'on' : ''} onClick={() => setTab('arrange')}>Arrange</button>
@@ -598,6 +608,7 @@ export default function App() {
             onClose={() => setShowVocals(false)}
           />
         )}
+        <div className={song.tracks.length ? 'sheet' : 'sheet blank'}>
         <main className="arrange">
           {song.tracks.length === 0 ? (
             <StartScreen
@@ -649,10 +660,11 @@ export default function App() {
                   onSolo={() => setSolo(solo === v.id ? null : v.id)}
                 />
               ))}
-              <button className="add-track" onClick={addTrack}>+ Add track</button>
+              <button className="add-track" onClick={addTrack}>Add a track</button>
             </>
           )}
         </main>
+        </div>
         </>)}
         </div>
       </div>

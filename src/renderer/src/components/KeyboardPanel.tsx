@@ -3,6 +3,7 @@ import { DRUM_SOUNDS, midiToPitch, STEPS_PER_BAR, type Note, type Song, type Tra
 import { isBassRole, isDrumKit } from '@shared/instruments'
 import { CHORD_KEYS, diatonicChord, KEY_LABEL, keyboardChord, noteName, parseKey, PIANO_KEYS, romanFor } from '@shared/theory'
 import type { Engine } from '../lib/engine'
+import { CloseIcon } from './Icons'
 
 export type KeyMode = 'notes' | 'chords'
 
@@ -182,7 +183,7 @@ export function KeyboardPanel(props: Props) {
       const d = CHORD_KEYS[code]
       if (d === undefined) return ''
       const root = (scale.tonic + scale.steps[d % 7]) % 12
-      return `${romanFor(scale, d % 7)} · ${noteName(root, scale)}`
+      return `${romanFor(scale, d % 7)} ${noteName(root, scale)}`
     }
     return midiToPitch((octave + 1) * 12 + PIANO_KEYS[code])
   }
@@ -205,7 +206,7 @@ export function KeyboardPanel(props: Props) {
           </div>
         )}
         <span className="kbd-target">
-          → <strong>{target?.name ?? 'no track'}</strong> <span className="muted">in {scale.name}</span>
+          Playing <strong>{target?.name ?? 'no track'}</strong> <span className="muted">in {scale.name}</span>
         </span>
         <span className="spacer" />
         <button className={`rec${recording ? ' on' : ''}`} onClick={props.onToggleRecord} title="Record (R)">
@@ -220,9 +221,9 @@ export function KeyboardPanel(props: Props) {
           onClick={props.onBuildBand}
           title={!canCompose ? 'Add an API key in Settings' : 'Claude writes drums, bass and more around your part'}
         >
-          ✦ Build the band around this
+          Build the band around this
         </button>
-        <button className="icon" onClick={props.onClose} title="Close keyboard (`)">✕</button>
+        <button className="icon kbd-close" onClick={props.onClose} title="Close keyboard (`)" aria-label="Close keyboard"><CloseIcon /></button>
       </div>
 
       <div className="kbd">
@@ -244,8 +245,10 @@ export function KeyboardPanel(props: Props) {
             const active = label !== ''
             return (
               <div key={code} className={`key white${isHeld(code) ? ' down' : ''}${active ? '' : ' off'}`}>
-                <span className="cap">{KEY_LABEL[code]}</span>
-                <span className="lbl">{label}</span>
+                <span className="face">
+                  <span className="cap">{KEY_LABEL[code]}</span>
+                  <span className="lbl">{label}</span>
+                </span>
               </div>
             )
           })}
@@ -253,7 +256,7 @@ export function KeyboardPanel(props: Props) {
       </div>
       {typing && (
         <div className="kbd-typing">
-          ⌨ You're typing in a text box, so keys go there. Click an empty spot (or press Esc) to play.
+          You're typing in a text box, so keys go there. Click an empty spot (or press Esc) to play.
         </div>
       )}
       <div className="kbd-help">
@@ -262,7 +265,7 @@ export function KeyboardPanel(props: Props) {
           : mode === 'chords'
             ? 'Home row plays chords in the song key. '
             : 'Home row = white keys, row above = black keys. '}
-        Z/X octave · C chords/notes · R record · ` close. Notes snap to the 16th grid while recording.
+        Z and X change octave, C switches chords and notes, R records, ` closes. Notes snap to the 16th grid while recording.
       </div>
     </div>
   )

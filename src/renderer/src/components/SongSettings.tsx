@@ -16,7 +16,7 @@ export function SongSettings({ song, onChange }: Props) {
       title="Tempo, key, length and swing"
       label={
         <>
-          <b>{song.bpm}</b> BPM <i>·</i> <b>{song.key}</b> <i>·</i> <b>{song.bars}</b> {song.bars === 1 ? 'bar' : 'bars'} ▾
+          <span><b>{song.bpm}</b> BPM</span> <span><b>{song.key}</b></span> <span><b>{song.bars}</b> {song.bars === 1 ? 'bar' : 'bars'}</span>
         </>
       }
     >
