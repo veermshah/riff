@@ -1,5 +1,9 @@
 # Riff
 
+[![A finger plays a few chords, the notes wind onto a cassette, and a printed band grows around them](docs/film-preview.webp)](https://www.veermshah.com/projects/riff/#film)
+
+[Watch the film with sound](https://www.veermshah.com/projects/riff/#film) (0:38).
+
 A desktop studio for making music with Claude. Describe a vibe ("dusty lo-fi beat at 84 bpm with jazzy keys") and Claude writes a multi-track loop. Then keep talking to reshape it ("make the drums busier", "add a counter-melody"), or edit notes by hand in the piano roll.
 
 The first screen gives you four ways in: type a vibe (or tap a style) and hit **Create song**, **Play it yourself** on your keyboard, **Hear a demo** you can remix, or **Start blank**. Riff asks for your API key only the first time Claude is needed, then carries on with what you asked. Your song autosaves in the browser, and **Export** downloads it as audio (WAV), MIDI or a project file.
