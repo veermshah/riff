@@ -4,6 +4,7 @@ import { STEPS_PER_BAR, VOICES, type Song, type VoiceId } from '@shared/song'
 import { VOICE_PRESETS } from '@shared/vocals/sing'
 import { vocalMelody } from '@shared/vocals/tune'
 import type { Engine } from '../lib/engine'
+import { CloseIcon } from './Icons'
 import { MicRecorder, outputLatency } from '../lib/recorder'
 
 type Phase = 'idle' | 'opening' | 'countin' | 'recording' | 'processing'
@@ -125,10 +126,10 @@ export function VocalPanel(props: Props) {
   return (
     <div className="vocal-panel">
       <div className="vocal-head">
-        <strong>🎤 Vocals</strong>
+        <strong>Vocals</strong>
         <span className="muted">Sing over your loop, or have Claude sing your lyrics.</span>
         <span className="spacer" />
-        <button className="icon" onClick={props.onClose} title="Close">✕</button>
+        <button className="icon" onClick={props.onClose} title="Close" aria-label="Close vocals"><CloseIcon /></button>
       </div>
       <div className="vocal-cards">
         <section className="vocal-card">
@@ -140,11 +141,11 @@ export function VocalPanel(props: Props) {
           <div className="vocal-row-controls">
             {recordingNow ? (
               <button className="rec on" onClick={stopEarly}>
-                ■ {phase === 'opening' ? 'Opening mic…' : phase === 'countin' ? `Count-in ${beat || 1}/4` : 'Recording… stop'}
+                {phase === 'opening' ? 'Opening mic…' : phase === 'countin' ? `Count-in ${beat || 1}/4` : 'Recording… stop'}
               </button>
             ) : (
               <button className="rec" disabled={phase === 'processing' || !song.tracks.length} onClick={record}>
-                {phase === 'processing' ? 'Autotuning…' : '● Record a take'}
+                {phase === 'processing' ? 'Autotuning…' : 'Record a take'}
               </button>
             )}
             <div className="meter" title="Microphone level">
@@ -166,13 +167,13 @@ export function VocalPanel(props: Props) {
           {!hasLyrics ? (
             <>
               <p className="muted">Claude sings your lyrics on the Vocal melody. Write some lyrics first.</p>
-              <button onClick={props.onWriteLyrics}>✍️ Write lyrics</button>
+              <button onClick={props.onWriteLyrics}>Write lyrics</button>
             </>
           ) : !melody.length ? (
             <>
               <p className="muted">Sings “{firstLine(song.lyrics)}…” Claude writes a Vocal melody for it first.</p>
               <button className="primary" disabled={composing || !!working} onClick={() => props.onWriteMelody(voice)}>
-                {composing ? 'Writing the melody…' : '✨ Write a melody and sing it'}
+                {composing ? 'Writing the melody…' : 'Write a melody and sing it'}
               </button>
             </>
           ) : (
@@ -181,7 +182,7 @@ export function VocalPanel(props: Props) {
                 Sings your lyrics on the Vocal track ({melody.length} notes){canCompose ? '' : '. Add your API key for clearer words'}.
               </p>
               <button className="primary" disabled={!!working || composing} onClick={() => props.onGenerate(voice)}>
-                ✨ Sing it
+                Sing it
               </button>
             </>
           )}

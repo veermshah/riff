@@ -39,14 +39,11 @@ export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: 
 
   return (
     <aside className="chat">
-      <div className="chat-head">
-        <span className="dot" /> Composer
-      </div>
       <div className="chat-log">
         {turns.length === 0 && (
           <div className="chat-empty">
             {hasSong ? (
-              <p>Tell Claude what to change, or tap an idea below. You can also edit notes by hand on the right.</p>
+              <p>Tell Claude what to change, or tap an idea below. You can also click notes in and out by hand.</p>
             ) : (
               <p>Start your song in the middle. Then keep talking here to reshape it: “busier drums”, “add a counter-melody”, “make it darker”.</p>
             )}
@@ -59,7 +56,7 @@ export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: 
         ))}
         {busy && (
           <div className="bubble assistant pending">
-            <span className="spinner" /> Composing{progress > 0 ? ` · ${(progress / 1000).toFixed(1)}k chars` : '…'}
+            <span className="spinner" /> Composing{progress > 0 ? `, ${(progress / 1000).toFixed(1)}k chars` : '…'}
             <button className="link" onClick={onCancel}>Cancel</button>
           </div>
         )}

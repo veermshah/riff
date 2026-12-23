@@ -25,7 +25,7 @@ const PLACEHOLDER = `[Verse 1]
 Streetlights hum a song I almost know
 Your jacket still hangs by the door
 
-Write a few lines, then ask for the rest →`
+Write a few lines, then ask for the rest.`
 
 interface Draft {
   sections: LyricSection[]
@@ -109,7 +109,7 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
       <section className="lyrics-draft">
         {busy ? (
           <div className="draft-empty">
-            <span className="spinner" /> Writing{progress > 0 ? ` · ${(progress / 1000).toFixed(1)}k chars` : '…'}
+            <span className="spinner" /> Writing{progress > 0 ? `, ${(progress / 1000).toFixed(1)}k chars` : '…'}
             <button className="link" onClick={() => api.cancelCompose()}>Cancel</button>
           </div>
         ) : error ? (
@@ -155,13 +155,13 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
           </>
         ) : (
           <div className="draft-empty">
-            <p>Write a line or a whole verse on the left, then pick what you want next. Claude matches your voice, rhyme scheme and syllable counts, and keeps your lines as they are.</p>
+            <p>Write a line or a whole verse, then pick what you want next. Claude matches your voice, rhyme scheme and syllable counts, and keeps your lines as they are.</p>
             <p className="muted">Lyrics are saved with the project, and the composer reads them for mood.</p>
             <button disabled={!hasLines || !canCompose || composing} onClick={onSingIt} title="Adds a Vocal track with a melody for your lyrics">
-              🎼 Write a vocal melody for these lyrics
+              Write a vocal melody for these lyrics
             </button>
             <button disabled={!hasLines} onClick={onOpenVocals} title="Record yourself singing them, or have Claude sing them">
-              🎤 Sing these lyrics
+              Sing these lyrics
             </button>
           </div>
         )}

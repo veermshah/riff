@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { DemoReel } from './DemoReel'
+import { KeycapIcon, PencilIcon, ReelIcon } from './Icons'
 
 interface Props {
   busy: boolean
@@ -33,8 +35,8 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
   if (busy) {
     return (
       <div className="start">
-        <div className="start-busy">
-          <span className="spinner big" />
+        <DemoReel busy />
+        <div className="start-copy start-busy">
           <h1>Writing your song…</h1>
           <p>Claude is composing every part. It starts playing as soon as it's ready{progress > 0 ? ` (${(progress / 1000).toFixed(1)}k chars so far)` : ''}.</p>
           <button className="link" onClick={onCancel}>Cancel</button>
@@ -45,6 +47,8 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
 
   return (
     <div className="start">
+      <DemoReel busy={false} />
+      <div className="start-copy">
       <h1>What do you want to make?</h1>
       <p className="start-sub">Describe a vibe and Claude writes the whole loop. You can change anything after.</p>
       <form
@@ -81,33 +85,32 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
             ))}
           </div>
           <button className="primary create" type="submit" disabled={!text.trim()}>
-            ✦ Create song
+            Create song
           </button>
         </div>
       </form>
 
       {error && <p className="start-error">{error}</p>}
 
-      <div className="or"><span>or</span></div>
-
       <div className="start-paths">
         <button className="path" onClick={onPlayKeys}>
-          <span className="path-icon">🎹</span>
+          <span className="path-icon"><KeycapIcon /></span>
           <strong>Play it yourself</strong>
           <span>Jam chords on your keyboard, then let Claude add the band.</span>
         </button>
         <button className="path" onClick={onDemo}>
-          <span className="path-icon">▶</span>
+          <span className="path-icon"><ReelIcon /></span>
           <strong>Hear a demo</strong>
           <span>Open a finished loop and remix it.</span>
         </button>
         <button className="path" onClick={onBlank}>
-          <span className="path-icon">✎</span>
+          <span className="path-icon"><PencilIcon /></span>
           <strong>Start blank</strong>
           <span>Click notes into an empty track by hand.</span>
         </button>
       </div>
       <button className="link start-open" onClick={onOpen}>Open a saved project file</button>
+      </div>
     </div>
   )
 }

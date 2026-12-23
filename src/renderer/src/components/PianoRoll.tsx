@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DRUM_SOUNDS, midiToPitch, pitchToMidi, STEPS_PER_BAR, type Note, type Track } from '@shared/song'
 import { instrumentDef, isDrumKit } from '@shared/instruments'
-import { colorFor } from '../lib/colors'
+import { colorFor, INK } from '../lib/colors'
 
 interface Props {
   track: Track
@@ -13,7 +13,7 @@ interface Props {
 }
 
 
-const LABEL_W = 44
+const LABEL_W = 66
 const BLACK = new Set([1, 3, 6, 8, 10])
 
 function rowsFor(track: Track): string[] {
@@ -47,7 +47,7 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
   const rows = useMemo(() => rowsFor(track), [track])
   const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r, i])), [rows])
   const totalSteps = bars * STEPS_PER_BAR
-  const rowH = compact ? Math.max(2, Math.min(6, 56 / rows.length)) : drums ? 22 : 14
+  const rowH = compact ? Math.max(2, Math.min(6, 56 / rows.length)) : drums ? 22 : 15
   const height = compact ? 56 : rows.length * rowH
   const labelW = compact ? 0 : LABEL_W
   const stepW = (width - labelW) / totalSteps
@@ -72,59 +72,72 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, width, height)
 
-    // Row backgrounds
-    rows.forEach((r, i) => {
-      const midi = drums ? null : pitchToMidi(r)
-      const isBlack = midi !== null && BLACK.has(midi % 12)
-      g.fillStyle = compact ? 'transparent' : isBlack ? '#14171d' : '#1a1e26'
-      g.fillRect(labelW, i * rowH, width - labelW, rowH)
-      if (!compact) {
-        g.fillStyle = isBlack ? '#20242c' : '#2a2f3a'
-        g.fillRect(0, i * rowH, labelW - 1, rowH - 1)
-        if (drums || r.startsWith('C') && !r.startsWith('C#')) {
-          g.fillStyle = '#8b93a7'
-          g.font = '10px ui-monospace, monospace'
-          g.textBaseline = 'middle'
-          g.fillText(r, 6, i * rowH + rowH / 2)
-        }
-      }
-    })
+    const paper = (alpha: number) => `rgba(243, 239, 230, ${alpha})`
 
-    // Grid
+    // Rows and the keys beside them
     if (!compact) {
-      for (let s = 0; s <= totalSteps; s++) {
-        const x = labelW + s * stepW
-        g.fillStyle = s % STEPS_PER_BAR === 0 ? '#3b4252' : s % 4 === 0 ? '#2b303b' : '#1f232b'
-        g.fillRect(Math.round(x), 0, 1, height)
-      }
-      g.fillStyle = '#1f232b'
-      for (let i = 0; i <= rows.length; i++) g.fillRect(labelW, i * rowH, width - labelW, 1)
+      rows.forEach((r, i) => {
+        const midi = drums ? null : pitchToMidi(r)
+        const isBlack = midi !== null && BLACK.has(midi % 12)
+        if (!isBlack && !drums) {
+          g.fillStyle = paper(0.07)
+          g.fillRect(labelW, i * rowH, width - labelW, rowH)
+        }
+        g.fillStyle = paper(isBlack ? 0.14 : 0.32)
+        g.fillRect(0, i * rowH, labelW - 4, rowH - 1.5)
+        if (drums || (r.startsWith('C') && !r.startsWith('C#'))) {
+          g.fillStyle = INK.paper
+          g.font = `bold ${drums ? 12 : 11}px "Courier Prime", monospace`
+          g.textBaseline = 'middle'
+          g.fillText(r, 6, i * rowH + rowH / 2 + 1)
+        }
+      })
     }
+
+    // Grid: dashed lines for beats and bars, like a cutting guide
+    for (let s = 0; s <= totalSteps; s++) {
+      const bar = s % STEPS_PER_BAR === 0
+      if (s % 4 !== 0 || (compact && !bar)) continue
+      const x = Math.round(labelW + s * stepW) + 0.5
+      g.strokeStyle = paper(bar ? 0.75 : 0.34)
+      g.setLineDash([4, 4])
+      g.beginPath()
+      g.moveTo(x, 0)
+      g.lineTo(x, height)
+      g.stroke()
+    }
+    g.setLineDash([])
 
     // Playhead
     if (playStep >= 0 && playStep < totalSteps) {
-      g.fillStyle = 'rgba(255,255,255,0.07)'
+      g.fillStyle = paper(0.24)
       g.fillRect(labelW + playStep * stepW, 0, stepW, height)
     }
 
-    // Notes
+    // Notes. A sliver of bare paper shows beside each one, as if the plates don't quite line up.
     for (const n of notes) {
       const r = rowIndex.get(canon(n.pitch, drums))
       if (r === undefined) continue
-      const x = labelW + n.start * stepW
-      const w = Math.max(2, n.length * stepW - 1)
+      const x = labelW + n.start * stepW + 1
+      const w = Math.max(2, n.length * stepW - 2)
       const active = playStep >= n.start && playStep < n.start + n.length
-      g.globalAlpha = 0.35 + 0.65 * n.velocity
-      g.fillStyle = active ? '#ffffff' : color
-      const y = r * rowH + (compact ? 0 : 1)
-      const h = Math.max(1.5, rowH - (compact ? 0.5 : 2))
-      if (compact) g.fillRect(x, y, w, h)
-      else {
+      const y = r * rowH + (compact ? 0 : 2)
+      const h = Math.max(1.5, rowH - (compact ? 0.5 : 4))
+      const slip = compact ? 0.8 : 1.5
+      const bar = (dx: number, dy: number) => {
         g.beginPath()
-        g.roundRect(x + 0.5, y, w, h, 3)
+        g.roundRect(x + dx, y + dy, w, h, compact ? 0.5 : 2)
         g.fill()
       }
-      g.globalAlpha = 1
+      g.fillStyle = INK.paper
+      bar(-slip, -slip)
+      if (active) bar(0, 0)
+      else {
+        g.globalAlpha = 0.5 + 0.5 * n.velocity
+        g.fillStyle = color
+        bar(0, 0)
+        g.globalAlpha = 1
+      }
     }
   }, [width, height, rows, rowIndex, rowH, labelW, stepW, totalSteps, notes, playStep, drums, compact, color])
 

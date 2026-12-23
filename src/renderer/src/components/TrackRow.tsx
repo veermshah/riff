@@ -1,6 +1,7 @@
 import type { Instrument, Note, Track } from '@shared/song'
 import { instrumentGroups, isDrumKit } from '@shared/instruments'
 import { colorFor } from '../lib/colors'
+import { CloseIcon, LockIcon, PlayIcon, UnlockIcon } from './Icons'
 import { PianoRoll } from './PianoRoll'
 
 interface Props {
@@ -61,8 +62,9 @@ export function TrackRow({ track, bars, playStep, selected, soloed, onSelect, on
               e.stopPropagation()
               onAudition(track.instrument)
             }}
+            aria-label="Hear this instrument"
           >
-            ▶
+            <PlayIcon />
           </button>
         )}
         <div className="track-buttons" onClick={(e) => e.stopPropagation()}>
@@ -71,7 +73,7 @@ export function TrackRow({ track, bars, playStep, selected, soloed, onSelect, on
             title={track.locked ? 'Locked: Claude keeps this part exactly as is' : 'Lock so Claude never changes this part'}
             onClick={() => onUpdate({ locked: !track.locked })}
           >
-            {track.locked ? '🔒' : '🔓'}
+            {track.locked ? <LockIcon /> : <UnlockIcon />}
           </button>
           <button className={`toggle${track.muted ? ' on' : ''}`} title="Mute" onClick={() => onUpdate({ muted: !track.muted })}>M</button>
           <button className={`toggle solo${soloed ? ' on' : ''}`} title="Solo" onClick={onSolo}>S</button>
@@ -84,7 +86,7 @@ export function TrackRow({ track, bars, playStep, selected, soloed, onSelect, on
             title={`Volume ${Math.round(track.volume * 100)}%`}
             onChange={(e) => onUpdate({ volume: parseFloat(e.target.value) }, false)}
           />
-          <button className="icon" title="Delete track" onClick={onDelete}>✕</button>
+          <button className="icon" title="Delete track" aria-label="Delete track" onClick={onDelete}><CloseIcon /></button>
         </div>
       </div>
       {selected ? (

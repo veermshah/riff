@@ -4,7 +4,7 @@ A desktop studio for making music with Claude. Describe a vibe ("dusty lo-fi bea
 
 The first screen gives you four ways in: type a vibe (or tap a style) and hit **Create song**, **Play it yourself** on your keyboard, **Hear a demo** you can remix, or **Start blank**. Riff asks for your API key only the first time Claude is needed, then carries on with what you asked. Your song autosaves in the browser, and **Export** downloads it as audio (WAV), MIDI or a project file.
 
-Or skip the typing: press **🎹 Keys** (or `` ` ``), play a few chords on your laptop's home row, and hit **Build the band around this**. Claude writes drums, bass and more to fit what you played, and never touches your part.
+Or skip the typing: press **Keys** (or `` ` ``), play a few chords on your laptop's home row, and hit **Build the band around this**. Claude writes drums, bass and more to fit what you played, and never touches your part.
 
 Built with Electron, React, TypeScript, Tone.js and the Anthropic SDK. Runs as a desktop app or in the browser: **https://riff-studio-one.vercel.app** (bring your own Anthropic API key).
 
@@ -19,13 +19,13 @@ npm test           # unit tests
 npm run typecheck
 ```
 
-Open **Settings** (⚙) and paste an Anthropic API key. On desktop it's stored encrypted with your OS keychain (`safeStorage`), and the `ANTHROPIC_API_KEY` environment variable also works. In the browser it's kept in that browser's localStorage and requests go straight to `api.anthropic.com`; the site has no server and never sees the key.
+Open **Settings** (the sliders button) and paste an Anthropic API key. On desktop it's stored encrypted with your OS keychain (`safeStorage`), and the `ANTHROPIC_API_KEY` environment variable also works. In the browser it's kept in that browser's localStorage and requests go straight to `api.anthropic.com`; the site has no server and never sees the key.
 
 ## Write lyrics with Claude
 
 Open the **Lyrics** tab, write a line or a verse, then choose **Finish this verse**, **Write a chorus**, **Next section** or **Complete the song** (or ask for something specific). Claude matches your voice, rhyme scheme and syllable counts. Its draft shows up next to yours with the new lines highlighted, and nothing changes until you click **Use these lyrics**.
 
-With **Keep my lines exactly** on (the default), your lines must come back word for word. The app checks this: it restores your exact spelling and warns you if any of your lines are missing. **🎤 Write a vocal melody** asks the composer for a `Vocal` track that sets your chorus to notes, one per syllable. Lyrics are saved with the project, and the composer reads them for mood.
+With **Keep my lines exactly** on (the default), your lines must come back word for word. The app checks this: it restores your exact spelling and warns you if any of your lines are missing. **Write a vocal melody** asks the composer for a `Vocal` track that sets your chorus to notes, one per syllable. Lyrics are saved with the project, and the composer reads them for mood.
 
 ## Play with your keyboard
 
@@ -35,7 +35,7 @@ With **Keep my lines exactly** on (the default), your lines must come back word 
 | `W E T Y U O P` | | Black keys |
 | `Z` / `X` | Octave down / up | Octave down / up |
 
-`C` switches chord/note mode, `R` records (starts the loop if stopped), and notes snap to the 16th grid. On a drum track the home row plays kick, snare, clap, hat, open hat, tom and rim. Anything you record is **locked** (🔒): Claude has to return it unchanged on every edit, and the app enforces that after each reply. You can lock or unlock any track by hand.
+`C` switches chord/note mode, `R` records (starts the loop if stopped), and notes snap to the 16th grid. On a drum track the home row plays kick, snare, clap, hat, open hat, tom and rim. Anything you record is **locked** (the padlock turns yellow): Claude has to return it unchanged on every edit, and the app enforces that after each reply. You can lock or unlock any track by hand.
 
 ## How it works
 
