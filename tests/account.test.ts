@@ -67,6 +67,14 @@ describe('signing in on the desktop', () => {
     expect(d.calls.find((c) => c.path === '/email-otp/reset-password')!.body).toEqual({ email: user.email, otp: '123456', password: 'password-2' })
   })
 
+  it('signs the other computers out after a new password, and minds nothing if that fails', async () => {
+    for (const answer of [{ body: { status: true } }, { status: 500 }] as Answer[]) {
+      const d = desktop({ 'POST /email-otp/reset-password': { body: { success: true } }, 'POST /revoke-other-sessions': answer })
+      expect(await d.client.reset(user.email, '123456', 'password-2')).toEqual(user)
+      expect(d.calls.map((c) => c.path).slice(-3)).toEqual(['/sign-in/email', '/token', '/revoke-other-sessions'])
+    }
+  })
+
   it('asks for one pass at a time, reuses it, and renews it before it runs out', async () => {
     let n = 0
     const d = desktop({ 'GET /token': () => ({ body: { token: jwt(100, 1000, ++n) } }), 'GET /songs': { body: [] } })

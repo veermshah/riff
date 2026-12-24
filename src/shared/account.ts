@@ -255,7 +255,10 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
     },
     async reset(email, code, password) {
       await auth('POST', 'email-otp/reset-password', { email, otp: code, password })
-      return signIn(email, password)
+      const u = await signIn(email, password)
+      // Whoever knew the old password is out, whatever the project's own setting for this is.
+      await auth('POST', 'revoke-other-sessions', {}).catch(() => {})
+      return u
     },
     async remove(password) {
       await auth('POST', 'verify-password', { password }).catch((err: AccountError) => {
