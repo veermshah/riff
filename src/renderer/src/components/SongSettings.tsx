@@ -7,7 +7,7 @@ import { Popover } from './Popover'
 const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'].flatMap((n) => [`${n} major`, `${n} minor`])
 
 /** The tempo / key / length readout (like GarageBand's LCD); click to change. */
-export function SongSettings({ project, edit }: { project: Project; edit: Edit }) {
+export function SongSettings({ project, edit, disabled }: { project: Project; edit: Edit; disabled?: boolean }) {
   const { bpm, key, swing } = project
   const setBpm = (v: number) => edit((p) => ({ ...p, bpm: clamp(Math.round(v) || p.bpm, 40, 220) }))
   const recorded = project.lanes.some((l) => l.clips.length)
@@ -15,6 +15,7 @@ export function SongSettings({ project, edit }: { project: Project; edit: Edit }
   return (
     <Popover
       className="lcd"
+      disabled={disabled}
       title="Tempo, key and swing"
       label={<><span><b>{bpm}</b> BPM</span> <span><b>{key}</b></span> <span><b>{clock(songSeconds(project))}</b></span></>}
     >

@@ -6,12 +6,14 @@ export function Popover({
   title,
   className,
   align = 'left',
+  disabled = false,
   children
 }: {
   label: ReactNode
   title?: string
   className?: string
   align?: 'left' | 'right'
+  disabled?: boolean
   children: (close: () => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -35,10 +37,10 @@ export function Popover({
 
   return (
     <div className="popover" ref={ref}>
-      <button className={`${className ?? ''}${open ? ' on' : ''}`} title={title} onClick={() => setOpen((v) => !v)}>
+      <button className={`${className ?? ''}${open ? ' on' : ''}`} title={title} disabled={disabled} onClick={() => setOpen((v) => !v)}>
         {label}
       </button>
-      {open && <div className={`popover-panel ${align}`}>{children(() => setOpen(false))}</div>}
+      {open && !disabled && <div className={`popover-panel ${align}`}>{children(() => setOpen(false))}</div>}
     </div>
   )
 }
