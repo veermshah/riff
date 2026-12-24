@@ -3,7 +3,7 @@ import { measureLatency, testSweep } from '../src/shared/dsp/latency'
 import { noiseFloor, toDb } from '../src/shared/dsp/level'
 import { Compressor } from '../src/shared/dsp/compressor'
 import { measureLoudness } from '../src/shared/loudness'
-import { timeLyrics } from '../src/shared/lyricTiming'
+import { singPlan } from '../src/shared/singPlan'
 import { addSection, cloneProject, emptyProject, layout, newLane, newSection, repeatSlot, updateSection, type Take } from '../src/shared/project'
 import { DEFAULT_TUNE } from '../src/shared/song'
 
@@ -79,14 +79,14 @@ describe('measureLoudness', () => {
   })
 })
 
-describe('timeLyrics', () => {
+describe('singPlan', () => {
   it('puts each block in its section, wherever that section plays', () => {
     let p = emptyProject()
     p = updateSection(p, p.sections[0].id, { name: 'Verse', bars: 4 })
     p = addSection(p, newSection('Chorus', 8))
     p = repeatSlot(p, p.slots[1].id)
     p = { ...p, lyrics: '[Verse]\none two three\nfour five\n\n[Chorus]\nla la la' }
-    const lines = timeLyrics(p)
+    const lines = singPlan(p)
     const at = layout(p)
     expect(lines.map((l) => l.text)).toEqual(['one two three', 'four five', 'la la la', 'la la la'])
     for (const l of lines) {

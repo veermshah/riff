@@ -104,7 +104,7 @@ export function RecordTab(props: Props) {
       {!measured && !recorder.error && !recorder.busy && !project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded')) && (
         <p className="notice">First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</p>
       )}
-      <SingAlong project={project} player={player} />
+      <SingAlong project={project} player={player} onWriteMelody={props.composing || recorder.busy ? null : props.onWriteMelody} onEditLyrics={props.onWriteLyrics} />
       <div className="sheet">
         <main className="arrange">
           <BackingPanel onImport={props.onImport} />

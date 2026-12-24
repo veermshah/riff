@@ -12,6 +12,7 @@ import {
 } from '../project'
 import { STEPS_PER_BAR, clamp, cleanNotes, midiToPitch, newId, type Note } from '../song'
 import { describeSong } from '../songwriter'
+import { describeRoom, isFast, lyricRoom, singPlan } from '../singPlan'
 import type { ToolAnswer } from '../connectorCalls'
 
 export interface Outcome extends ToolAnswer {
@@ -56,7 +57,7 @@ function readSong(p: Project): string {
   const about = isBlank(p)
     ? `An empty song called "${p.title}", ${p.bpm} bpm, ${p.key}. It has one section so far, "${p.sections[0].name}", and no instruments.`
     : describeSong(p)
-  return [about, p.idea && `The plan the musician has for it:\n${ideaText(p.idea)}`, p.lyrics.trim() ? `Lyrics:\n${p.lyrics.trim()}` : 'No lyrics yet.'].filter(Boolean).join('\n\n')
+  return [about, p.idea && `The plan the musician has for it:\n${ideaText(p.idea)}`, p.lyrics.trim() ? `Lyrics:\n${p.lyrics.trim()}` : 'No lyrics yet.', describeRoom(lyricRoom(p), p.bpm)].filter(Boolean).join('\n\n')
 }
 
 function readSection(p: Project, args: Args): string {
@@ -180,6 +181,14 @@ function writeSection(p: Project, args: Args): Outcome {
   return { ok: true, project: next, did: `wrote ${joined(written)} in the ${section.name}`, text: `Wrote "${section.name}", ${section.bars} bars. ${report.join('; ')}.${place}` }
 }
 
+/** Lines the musician won't be able to sing in time, so the assistant can shorten them. */
+function tooFast(p: Project): string {
+  const lines = [...new Map(singPlan(p).filter(isFast).map((l) => [l.text, l])).values()].slice(0, 8)
+  return lines.length
+    ? ` These are too fast to sing at ${p.bpm} bpm; shorten them: ${lines.map((l) => `"${l.text.slice(0, 120)}" (${l.syllables.length} syllables, room for about ${l.room})`).join('; ')}.`
+    : ''
+}
+
 function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'read_song') return { ok: true, text: readSong(p) }
   if (tool === 'read_section') return { ok: true, text: readSection(p, args) }
@@ -188,7 +197,7 @@ function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'write_lyrics') {
     // Line breaks stay; other control characters have no business in lyrics.
     const lyrics = words(args, 'lyrics', 20000).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '')
-    return lyrics === p.lyrics ? { ok: true, text: 'The lyrics already say exactly that.' } : { ok: true, project: { ...p, lyrics }, did: 'wrote the lyrics', text: `Saved ${lyrics.split('\n').filter((l) => l.trim() && !/^\s*\[/.test(l)).length} lines of lyrics.` }
+    return lyrics === p.lyrics ? { ok: true, text: 'The lyrics already say exactly that.' } : { ok: true, project: { ...p, lyrics }, did: 'wrote the lyrics', text: `Saved ${lyrics.split('\n').filter((l) => l.trim() && !/^\s*\[/.test(l)).length} lines of lyrics.${tooFast({ ...p, lyrics })}` }
   }
   if (tool === 'write_plan') {
     const theme = words(args, 'theme', 1000)

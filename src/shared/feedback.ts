@@ -3,7 +3,9 @@
 // its words. Everything here is counted, nothing is an opinion.
 
 import { LoudnessMeter } from './loudness'
-import { lyricBlocks, syllables, timeLyrics } from './lyricTiming'
+import { lyricBlocks } from './lyricTiming'
+import { singPlan } from './singPlan'
+import { countSyllables } from './syllables'
 import type { MasterReport } from './master'
 import { flatten, kindOf, layout, songSeconds, stepSeconds, totalSteps, type Lane, type Project } from './project'
 import { pitchToMidi } from './song'
@@ -202,7 +204,7 @@ export function singingFacts(p: Project, lane: Pick<Lane, 'id' | 'name'>, notes:
   const stepSec = stepSeconds(p.bpm)
   const tune = tuneOf(p)
   const key = parseKey(p.key)
-  const lines = timeLyrics(p)
+  const lines = singPlan(p)
   const lineAt = (from: number, to: number) => {
     const mid = (from + to) / 2
     return lines.find((l) => mid >= l.from && mid < l.to)?.text
@@ -373,7 +375,7 @@ export function shapeFacts(p: Project, singing?: VoiceNote[]): ShapeFacts {
   const starts = singing?.length ? singing.map((n) => n.from)
     : clips.length ? clips.map((c) => c.start * stepSec)
     : guide.length ? guide.map((n) => n.start * stepSec)
-    : timeLyrics(p).map((l) => l.from * stepSec)
+    : singPlan(p).map((l) => l.from * stepSec)
   const chorus = placed.find((l) => l.section.kind === 'chorus')
   const seen = new Set<string>()
   let again = 0
@@ -414,7 +416,7 @@ export function wordFacts(p: Project): WordFacts | null {
 
   const [first, ...later] = blocks.filter((b) => b.lines.length && kindOf(b.label) === 'verse')
   const uneven = later.flatMap((b) => (b.lines.length === first.lines.length ? b.lines.flatMap((line, i) => {
-    const [n, expected] = [syllables(line), syllables(first.lines[i])]
+    const [n, expected] = [countSyllables(line), countSyllables(first.lines[i])]
     return Math.abs(n - expected) >= 4 ? [{ section: b.label, line, syllables: n, like: first.lines[i], expected }] : []
   }) : []))
 
