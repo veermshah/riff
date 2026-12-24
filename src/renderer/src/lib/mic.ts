@@ -18,8 +18,14 @@ const PROBLEMS: Record<string, string> = {
   OverconstrainedError: 'That microphone is not connected any more. Pick another one in Audio setup.'
 }
 
+/** Thrown when the microphone was closed, or opened again, before it was ready. */
+export class MicMovedOn extends Error {}
+
 export class Mic {
   stream: MediaStream | null = null
+  /** Counts opens and closes, so one that takes a while can tell it is out of date. */
+  private turn = 0
+  private opening = false
   private source: AudioNode | null = null
   private node: AudioWorkletNode | null = null
   private monitor: GainNode | null = null
@@ -38,14 +44,30 @@ export class Mic {
   }
 
   get isOpen() {
-    return !!this.stream
+    return !!this.keep
+  }
+
+  /** Open, or on its way there. */
+  get active() {
+    return this.opening || this.isOpen
   }
 
   async open(p: AudioPrefs) {
     this.close()
+    const turn = this.turn
+    this.opening = true
+    try {
+      await this.openAs(turn, p)
+    } finally {
+      if (turn === this.turn) this.opening = false
+    }
+  }
+
+  private async openAs(turn: number, p: AudioPrefs) {
+    let stream: MediaStream
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot record audio. Try Chrome, Edge or Safari over https.')
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           ...(p.input ? { deviceId: { exact: p.input } } : {}),
           // Everything here colours the voice. Only speakers make echo removal worth it.
@@ -56,24 +78,28 @@ export class Mic {
         }
       })
     } catch (err) {
+      if (turn !== this.turn) throw new MicMovedOn()
       throw new Error(PROBLEMS[(err as { name?: string }).name ?? ''] ?? 'Could not open the microphone.')
     }
     try {
-      await this.connect(p)
+      await Tone.start()
+      await loadWorklet(Tone.getContext(), 'capture')
+      if (turn !== this.turn) throw new MicMovedOn()
+      this.connect(stream, p)
     } catch (err) {
-      this.close()
+      stream.getTracks().forEach((t) => t.stop())
+      if (turn === this.turn) this.close()
       throw err
     }
   }
 
-  private async connect(p: AudioPrefs) {
-    await Tone.start()
+  private connect(stream: MediaStream, p: AudioPrefs) {
     const ctx = Tone.getContext()
-    await loadWorklet(ctx, 'capture')
-    const track = this.stream!.getAudioTracks()[0]
+    this.stream = stream
+    const track = stream.getAudioTracks()[0]
     this.channels = track.getSettings().channelCount ?? 1
-    track.addEventListener('ended', () => this.onLost?.())
-    this.source = ctx.createMediaStreamSource(this.stream!)
+    track.addEventListener('ended', () => { if (this.stream === stream) this.onLost?.() })
+    this.source = ctx.createMediaStreamSource(stream)
     this.node = ctx.createAudioWorkletNode('riff-capture', { outputChannelCount: [1], channelInterpretation: 'discrete' }) as unknown as AudioWorkletNode
     this.node.port.postMessage({ channel: p.channel })
     this.node.port.onmessage = (e: MessageEvent<Chunk | { gap: number }>) => {
@@ -102,6 +128,8 @@ export class Mic {
   }
 
   close() {
+    this.turn++
+    this.opening = false
     this.node?.port.postMessage('stop')
     for (const n of [this.source, this.node, this.monitor, this.keep]) n?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
