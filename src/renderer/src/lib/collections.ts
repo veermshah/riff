@@ -1,12 +1,12 @@
 import { normalizeNote, noteTitle, type IdeaNote } from '@shared/notes'
 import { audioIds, isBlank, normalizeProject, type Project } from '@shared/project'
 import { uniqueId } from '@shared/song'
-import { copyTitle, fingerprint, SyncError, type Collection, type Outcome } from '@shared/sync'
+import { copyTitle, fingerprint, SyncError, type Collection, type Outcome, type Table } from '@shared/sync'
 import { storedTakes } from './audioStore'
 import { loadSong, saveSong, songIds, swapSong, type SongRecord } from './library'
 import { copyMemo, dropMemo, hasMemo, isNoteFree, loadNote, noteIds, saveNote, swapNote } from './notebook'
 import { copyRelease, forgetRelease, hasRelease } from './releaseStore'
-import { computerName, dropKept, foreignTo, goneFrom, homeOf, keep, listKept, marksOf, setHome, type Kept } from './syncStore'
+import { computerName, dropKept, goneFrom, homeOf, keep, listKept, marksOf, noteMaker, setHome, sortOut, type Kept } from './syncStore'
 
 // The songs and notes on this computer, as the sync in shared/sync.ts sees them.
 //
@@ -63,6 +63,11 @@ async function alone(id: string, act: () => Promise<Outcome>): Promise<Outcome> 
 /** Wait until this window has let go of a song, but not for ever. */
 const released = async (id: string) => {
   await navigator.locks?.request(`riff-song-${id}`, { signal: AbortSignal.timeout(3000) }, () => {}).catch(() => {})
+}
+
+async function notMine(account: string, table: Table, ids: () => Promise<string[]>): Promise<Set<string>> {
+  const { others, unsure } = await sortOut(account, table, await ids())
+  return new Set([...others, ...unsure])
 }
 
 const print = (r: SongRecord | null) => (r ? fingerprint(r.project) : null)
@@ -134,6 +139,7 @@ export function songs(account: string): Collection<SongRecord> {
       // Both versions play the same recordings: a take's original is never altered, and its tuning is worked out again per song.
       const copy: SongRecord = { ...now, project: { ...now.project, id: uniqueId('song'), title: copyTitle(now.project.title, await computerName()) } }
       await copyRelease(id, copy.project.id)
+      await noteMaker('songs', copy.project.id, account)
       if (!(await saveSong(copy, !!song))) throw new SyncError('storage')
       if (song) {
         // Changed while the copy was being stored: start over with the newest.
@@ -150,7 +156,7 @@ export function songs(account: string): Collection<SongRecord> {
     },
     marks: marksOf(account, 'songs'),
     gone: goneFrom('songs'),
-    foreign: () => foreignTo(account, 'songs')
+    foreign: () => notMine(account, 'songs', songIds)
   }
 }
 
@@ -188,6 +194,7 @@ export function notes(account: string): Collection<IdeaNote> {
       if (!now || !same(now)) return { outcome: 'changed' }
       if (!(await isNoteFree(id))) return { outcome: 'busy' }
       const copy = { ...now, id: uniqueId('n') }
+      await noteMaker('notes', copy.id, account)
       if (!(await copyMemo(id, copy.id)) || !(await saveNote(copy))) throw new SyncError('storage')
       const home = await homeOf(id)
       if (home) await setHome(copy.id, home)
@@ -195,7 +202,7 @@ export function notes(account: string): Collection<IdeaNote> {
     },
     marks: marksOf(account, 'notes'),
     gone: goneFrom('notes'),
-    foreign: () => foreignTo(account, 'notes')
+    foreign: () => notMine(account, 'notes', noteIds)
   }
 }
 

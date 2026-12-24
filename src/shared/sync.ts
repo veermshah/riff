@@ -106,7 +106,7 @@ export interface Collection<T> {
     has(id: string): Promise<boolean>
     forget(id: string): Promise<void>
   }
-  /** Items that belong to another account used on this computer. */
+  /** Items here that this account has no claim to, or none that anybody confirmed. They are left alone. */
   foreign(): Promise<ReadonlySet<string>>
 }
 
@@ -118,10 +118,9 @@ export interface Report {
   /** Items left for later because they were in use. */
   waiting: string[]
   problems: { table: Table; id: string; kind: SyncTrouble }[]
-  foreign: number
 }
 
-export const emptyReport = (): Report => ({ sent: 0, received: 0, copies: [], waiting: [], problems: [], foreign: 0 })
+export const emptyReport = (): Report => ({ sent: 0, received: 0, copies: [], waiting: [], problems: [] })
 
 // ---------------------------------------------------------------------------
 // Fingerprints
@@ -198,6 +197,17 @@ export function decide(mark: Pick<Mark, 'print' | 'sent'> | null, here: string |
   return 'copy'
 }
 
+/**
+ * Whose an item on this computer is. `keptBy`: accounts it is in. `by`: who was
+ * signed in when it was made, '' for nobody, undefined when that wasn't noted.
+ * `shared`: somebody has used an account here before, so "nobody" could be anyone.
+ */
+export function whose({ keptBy, by }: { keptBy: string[]; by?: string }, account: string, shared: boolean): 'mine' | 'other' | 'unsure' {
+  if (keptBy.length) return keptBy.includes(account) ? 'mine' : 'other'
+  if (by) return by === account ? 'mine' : 'other'
+  return by === '' || shared ? 'unsure' : 'mine'
+}
+
 // ---------------------------------------------------------------------------
 // Doing it
 // ---------------------------------------------------------------------------
@@ -222,9 +232,9 @@ export async function syncCollection<T>(c: Collection<T>, remote: Remote, scope:
     for (const id of scope.touched) queue.add(id)
     for (const h of heads.values()) if ((await c.marks.get(h.id))?.revision !== h.revision) queue.add(h.id)
   }
-  report.foreign += [...foreign].length
 
-  const work = [...queue].filter((id) => !foreign.has(id))
+  // What is in the account already is the account's.
+  const work = [...queue].filter((id) => !foreign.has(id) || heads.has(id))
   const worker = async () => {
     for (let id = work.shift(); id !== undefined; id = work.shift()) {
       try {

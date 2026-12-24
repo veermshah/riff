@@ -14,7 +14,7 @@ const { bringBack, letGo, notes, songs } = await import('../src/renderer/src/lib
 const library = await import('../src/renderer/src/lib/library')
 const notebook = await import('../src/renderer/src/lib/notebook')
 const release = await import('../src/renderer/src/lib/releaseStore')
-const { homeOf, listKept } = await import('../src/renderer/src/lib/syncStore')
+const { homeOf, listKept, noteMaker } = await import('../src/renderer/src/lib/syncStore')
 
 const ME = 'u1'
 interface Stored { id: string; revision: number; deleted_at: string | null; updated_at: string; device: string; title: string; data: Record<string, unknown> | null }
@@ -40,6 +40,9 @@ function server() {
   }) as unknown as typeof globalThis.fetch
   const remote = remoteOf(accountClient({ config: { authUrl: 'https://auth.test/auth', dataUrl: 'https://data.test/rest', origin: 'https://riff.test' }, fetch }), ME)
   const sync = async () => {
+    // As the app does when somebody is signed in.
+    for (const id of await library.songIds()) await noteMaker('songs', id, ME)
+    for (const id of await notebook.noteIds()) await noteMaker('notes', id, ME)
     const report = await syncCollection(songs(ME), remote, { all: true })
     return syncCollection(notes(ME), remote, { all: true }, report)
   }

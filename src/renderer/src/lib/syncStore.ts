@@ -1,12 +1,12 @@
 import type { IdeaNote } from '@shared/notes'
 import { normalizeProject, type Project } from '@shared/project'
-import type { Mark, Table } from '@shared/sync'
+import { whose, type Mark, type Table } from '@shared/sync'
 import { api, store as local } from './api'
 import { store } from './db'
 
 // What syncing remembers on this computer, next to the songs and never sent.
 
-const DB = { name: 'riff-sync', version: 1, stores: ['marks', 'gone', 'kept', 'homes'] }
+const DB = { name: 'riff-sync', version: 2, stores: ['marks', 'gone', 'kept', 'homes', 'makers'] }
 
 /** What each account and this computer last agreed on. */
 const marks = store<Mark & { account: string; table: Table; id: string }>(DB, 'marks')
@@ -14,6 +14,8 @@ const marks = store<Mark & { account: string; table: Table; id: string }>(DB, 'm
 const gone = store<{ table: Table; id: string }>(DB, 'gone')
 /** What another computer took away while its recordings are stored here. */
 const kept = store<Kept>(DB, 'kept')
+/** Who was signed in when something was made: an account, or '' for nobody. */
+const makers = store<{ table: Table; id: string; account: string }>(DB, 'makers')
 /** Which computer has the recording of a take. */
 const homes = store<string>(DB, 'homes')
 
@@ -25,22 +27,67 @@ export const marksOf = (account: string, table: Table) => ({
   ids: async () => (await marks.all()).filter((m) => m.account === account && m.table === table).map((m) => m.id)
 })
 
-/** Things here that another account keeps, and this one doesn't. */
-export async function foreignTo(account: string, table: Table): Promise<Set<string>> {
-  const all = (await marks.all()).filter((m) => m.table === table && m.revision > 0 && m.print)
-  const mine = new Set(all.filter((m) => m.account === account).map((m) => m.id))
-  return new Set(all.filter((m) => m.account !== account && !mine.has(m.id)).map((m) => m.id))
+// Several people can use one computer. Whoever was signed in when something was
+// made is written down with it, so it never ends up in somebody else's account.
+
+/** Instead of an account: the person said it stays on this computer. */
+const NOBODYS = 'this computer'
+
+export interface Sorted {
+  mine: Set<string>
+  /** Another account's, or told to stay here. */
+  others: Set<string>
+  /** Made while nobody was signed in, on a computer that has seen an account. */
+  unsure: Set<string>
 }
 
-/** Let the account in use take over everything here. */
-export async function claimAll(account: string) {
-  for (const m of await marks.all()) if (m.account !== account) await marks.delete(key(m.account, m.table, m.id))
+/** Whether anybody has ever signed in on this computer. */
+export const everSignedIn = async () => local.get(WHO) !== null || (await marks.keys()).length > 0
+
+/** Tell apart whose these things are, and any that were deleted here but not yet everywhere. */
+export async function sortOut(account: string, table: Table, ids: string[]): Promise<Sorted> {
+  const keptBy = new Map<string, string[]>()
+  for (const m of await marks.all()) if (m.table === table && m.revision > 0 && m.print) keptBy.set(m.id, [...(keptBy.get(m.id) ?? []), m.account])
+  const by = new Map((await makers.all()).filter((o) => o.table === table).map((o) => [o.id, o.account]))
+  const shared = await everSignedIn()
+  const out: Sorted = { mine: new Set(), others: new Set(), unsure: new Set() }
+  for (const id of new Set([...ids, ...keptBy.keys()])) {
+    const w = whose({ keptBy: keptBy.get(id) ?? [], by: by.get(id) }, account, shared)
+    out[w === 'mine' ? 'mine' : w === 'other' ? 'others' : 'unsure'].add(id)
+  }
+  return out
 }
 
-/** An account is gone, so what it kept is free to go into another. */
+/** Note who made something. The first account to have a hand in it keeps it. */
+export async function noteMaker(table: Table, id: string, account: string) {
+  await makers.change(key(table, id), (now) => (now?.account ? undefined : { table, id, account }))
+}
+
+/** Put these in this account, on the person's word. */
+export async function claim(account: string, table: Table, ids: Iterable<string>) {
+  const wanted = new Set(ids)
+  for (const id of wanted) await makers.put(key(table, id), { table, id, account })
+  for (const m of await marks.all()) if (m.table === table && m.account !== account && wanted.has(m.id)) await marks.delete(key(m.account, table, m.id))
+}
+export const keepHere = (table: Table, ids: Iterable<string>) => claim(NOBODYS, table, ids)
+
+/** An account is gone, so nobody can say any more whose its things are. */
 export async function forgetAccount(account: string) {
   for (const m of await marks.all()) if (m.account === account) await marks.delete(key(m.account, m.table, m.id))
+  for (const o of await makers.all()) if (o.account === account) await makers.delete(key(o.table, o.id))
 }
+
+const WHO = 'riff.lastAccount'
+/** Who has been signed in here last, and whether they left on purpose. Null when nobody ever was. */
+export function lastSeen(): { id: string; left: boolean } | null {
+  try {
+    const w = JSON.parse(local.get(WHO) ?? 'null') as { id?: unknown; left?: unknown } | null
+    return typeof w?.id === 'string' ? { id: w.id, left: w.left === true } : null
+  } catch {
+    return null
+  }
+}
+export const seen = (id: string, left: boolean) => local.set(WHO, JSON.stringify({ id, left }))
 
 /** Call before deleting a song or note for the person, or it comes back with the next sync. */
 export async function rememberDeleted(table: Table, id: string) {
