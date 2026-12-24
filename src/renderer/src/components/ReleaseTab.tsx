@@ -2,13 +2,14 @@ import { useRef, useState } from 'react'
 import type { Place, ReadyItem } from '@shared/readiness'
 import { useStudio } from '../hooks/studio'
 import { useRelease } from '../hooks/useRelease'
+import { Cover } from './release/Cover'
 import { Details } from './release/Details'
 import { Ready } from './release/Ready'
 import { longDate, Picture } from './release/bits'
 import '../styles/release.css'
 
-type Step = 'details' | 'ready'
-const STEPS: [Step, string][] = [['details', 'Details'], ['ready', 'Check']]
+type Step = 'details' | 'cover' | 'ready'
+const STEPS: [Step, string][] = [['details', 'Details'], ['cover', 'Cover'], ['ready', 'Check']]
 const STATUS = { draft: 'Not sent yet', sent: 'Sent', review: 'In review', returned: 'Sent back to you', live: 'Out now' }
 
 /** Get the song ready for Spotify, YouTube and SoundCloud. */
@@ -30,12 +31,12 @@ function Centre() {
     requestAnimationFrame(() => (then ? document.getElementById(then) : top.current)?.scrollIntoView({ block: 'start' }))
   }
   const go = (to: Place) => {
-    if (to === 'details' || to === 'cover') open('details')
+    if (to === 'details' || to === 'cover') open(to)
     else if (to === 'ai') open('details', 'rel-ai')
     else setTab(to)
   }
   const toFix = (of: (i: ReadyItem) => boolean) => items.filter((i) => i.state === 'fix' && of(i)).length
-  const open_ = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), ready: toFix(() => true) }
+  const left = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), cover: toFix((i) => i.id === 'cover'), ready: toFix(() => true) }
 
   return (
     <div className="sheet">
@@ -51,11 +52,12 @@ function Centre() {
         <nav className="rel-steps" aria-label="Release steps">
           {STEPS.map(([id, name], i) => (
             <button key={id} className={step === id ? 'on' : ''} aria-current={step === id ? 'step' : undefined} onClick={() => open(id)}>
-              <span className="rel-n">{i + 1}</span> {name}{open_[id] > 0 && <span className="rel-todo">{open_[id]} to fix</span>}
+              <span className="rel-n">{i + 1}</span> {name}{left[id] > 0 && <span className="rel-todo">{left[id]} to fix</span>}
             </button>
           ))}
         </nav>
         {step === 'details' && <Details release={release} />}
+        {step === 'cover' && <Cover release={release} />}
         {step === 'ready' && <Ready release={release} go={go} />}
       </main>
     </div>
