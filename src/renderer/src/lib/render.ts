@@ -1,11 +1,10 @@
 import * as Tone from 'tone'
-import { random } from '@shared/codecs/pcm'
 import { stepSeconds, totalSteps, type Project } from '@shared/project'
-import type { Note } from '@shared/song'
 import { audioJob, cancelled, type Control } from './audioJobs'
 import { Board, audible } from './board'
 import { fromBuffer, playClip, toBuffer, type StoredAudio } from './audio'
 import { canPause, RenderContext } from './renderContext'
+import { repeatable } from './repeatable'
 import { loadInstrument, needsSamples } from './samples'
 import { Sequencer } from './sequencer'
 import { makeVoice } from './voices'
@@ -102,18 +101,6 @@ export async function renderMix(song: Project, audio: ReadonlyMap<string, AudioB
     board.dispose()
     ctx.dispose()
   }
-}
-
-/**
- * Noise in the drum synths starts at a random point. Fixing that point for
- * each note makes every export the same, and stems add up to the mix.
- */
-function repeatable(part: string, note: Note, time: number, play: () => void) {
-  let seed = Math.round(time * 1000)
-  for (const c of `${part}${note.pitch}`) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619)
-  const usual = Math.random
-  Math.random = random(seed)
-  try { play() } finally { Math.random = usual }
 }
 
 const converted = new WeakMap<AudioBuffer, Map<number, Promise<AudioBuffer>>>()

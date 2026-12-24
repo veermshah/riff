@@ -78,6 +78,10 @@ export class Channel {
 
   constructor(board: Board) {
     this.input = new Tone.Gain(1)
+    // Always two channels. Filters start afresh whenever that number changes,
+    // so a stereo hi-hat ending would put a click in the kick under it.
+    this.input.channelCount = 2
+    this.input.channelCountMode = 'explicit'
     this.cut = new Tone.BiquadFilter({ type: 'highpass', frequency: 10, Q: 0.7 })
     this.low = new Tone.BiquadFilter({ type: 'lowshelf', frequency: 160 })
     this.mid = new Tone.BiquadFilter({ type: 'peaking', frequency: 1200, Q: 0.7 })
