@@ -104,7 +104,7 @@ handle('backing:make', (raw, audio) => exclusive(async (signal): Promise<Backing
   const progress = (p: { stage: 'sending' | 'waiting' | 'loading' | 'making' | 'fetching'; amount: number | null }) => emit('backing:progress', { id: job.id, ...p })
   try {
     if (job.where === 'huggingface') {
-      const prompt = `${job.prompt}, instrumental, ${Math.round(job.bpm)} bpm, ${job.key}`
+      const prompt = [job.prompt, 'instrumental', `${Math.round(job.bpm)} bpm`, job.key].filter(Boolean).join(', ')
       const made = await makeOnDemo({ prompt, seconds: job.seconds, seed: job.seed }, readSecret<{ key: string }>(SECRET)?.key ?? null, progress, signal, web)
       return { ok: true, audio: made, engine: 'ACE-Step 1.5', model: DEMO_MODEL, seed: job.seed }
     }
