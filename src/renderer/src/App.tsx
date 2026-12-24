@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
-import type { FileKind, Settings } from '@shared/ipc'
+import type { FileKind, PickedFile, Settings } from '@shared/ipc'
 import { api } from './lib/api'
 import { audioSeconds, fromBuffer } from './lib/audio'
 import { putAudio } from './lib/audioStore'
@@ -11,6 +11,7 @@ import { encodeAudio, FORMATS } from './lib/encode'
 import { blankRecord, saveSong, type SongRecord } from './lib/library'
 import { renderMaster } from './lib/master'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
+import { useAppShell } from './hooks/useAppShell'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
 import { progressText, useComposer } from './hooks/useComposer'
 import { StudioContext, type Studio, type Tab } from './hooks/studio'
@@ -29,6 +30,7 @@ import { isTextEntry, KeyboardPanel } from './components/KeyboardPanel'
 import { LibraryModal } from './components/LibraryModal'
 import { LyricsPanel } from './components/LyricsPanel'
 import { MixTab } from './components/MixTab'
+import { NewVersion } from './components/NewVersion'
 import { NotebookPanel } from './components/NotebookPanel'
 import { Popover } from './components/Popover'
 import { RecordTab } from './components/RecordTab'
@@ -196,12 +198,25 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     return path && `Saved ${path}`
   })
 
-  const openFile = () => work('Opening…', async () => {
-    const file = await api.openFile(PROJECT_FILE)
+  const openPicked = (pick: () => Promise<PickedFile | null>) => work('Opening…', async () => {
+    const file = await pick()
     if (!file) return
     const opened = blankRecord(await unpackProject(file.bytes))
     await saveSong(opened)
     onOpen(opened)
+  })
+  const openFile = () => openPicked(() => api.openFile(PROJECT_FILE))
+
+  useAppShell({
+    free: !working && !recorder.busy,
+    onFile: (file) => openPicked(async () => file),
+    onError: flash,
+    onMenu: (pick) => {
+      if (recorder.busy) return
+      if (pick === 'undo') history.undo()
+      else if (pick === 'redo') history.redo()
+      else if (!empty) void saveFile()
+    }
   })
 
   const importAudio = () => work('Reading the audio…', async () => {
@@ -284,6 +299,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         </Popover>
         <button className="icon" onClick={() => setSettingsOpen('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
+      <NewVersion />
 
       <div className="body">
         {started && (
