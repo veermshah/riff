@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
+import { emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
 import type { FileKind, Settings } from '@shared/ipc'
@@ -209,6 +209,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   })
 
   const importAudio = () => work('Reading the audio…', async () => {
+    if (latest.current.lanes.length >= MAX_LANES) throw new Error(`A song can have ${MAX_LANES} audio tracks. Delete one to add another.`)
     const file = await api.openFile(AUDIO_FILE)
     if (!file) return
     const sr = player.engine?.sampleRate ?? 44100

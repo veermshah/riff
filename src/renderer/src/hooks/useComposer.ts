@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AiProgress, Settings } from '@shared/ipc'
 import type { ComposeSongRequest } from '@shared/songwriter'
-import type { Project } from '@shared/project'
+import { adoptRewrite, type Project } from '@shared/project'
 import { api } from '../lib/api'
 import type { Edit, Turn } from './useProject'
 
@@ -49,15 +49,13 @@ export function useComposer({ latest, edit, turns, setTurns, settings, onNeedSet
     const history = turns.filter((t) => !t.error).map(({ role, text }) => ({ role, text }))
     setTurns((t) => [...t, { role: 'user', text: prompt }])
     setBusy(true)
-    const before = latest.current
-    const res = await api.ai('composeSong', { prompt, project: before, history, ...ask })
+    const res = await api.ai('composeSong', { prompt, project: latest.current, history, ...ask })
     setBusy(false)
     if (!res.ok) {
       setTurns((t) => [...t, { role: 'assistant', text: res.error, error: true }])
       return false
     }
-    // Words typed and takes recorded meanwhile are newer than what the AI was given.
-    edit((p) => ({ ...res.project, lyrics: p.lyrics, lanes: p.lanes === before.lanes ? res.project.lanes : p.lanes }))
+    edit((p) => adoptRewrite(p, res.project))
     setTurns((t) => [...t, { role: 'assistant', text: res.message }])
     now.current.onDone(res.project)
     return true

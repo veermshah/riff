@@ -6,8 +6,8 @@ import { callJson, type AiContext } from './claude'
 import { NOTE_SCHEMA, compose, instrumentGuide } from './composer'
 import { INSTRUMENTS, STEPS_PER_BAR, clamp, cleanNotes, newId, normalizeSong, type Instrument, type Note } from './song'
 import {
-  MAX_BARS, MAX_PARTS, applyLoop, dropSilentParts, flatten, isBlank, kindOf, layout, loopOf, newSection, newSlot, nextName, normalizeProject,
-  relayout, songSeconds, type Part, type Project, type Section
+  MAX_BARS, MAX_PARTS, MAX_SECONDS, MAX_SECTIONS, MAX_SLOTS, applyLoop, dropSilentParts, flatten, isBlank, kindOf, layout, loopOf, newSection, newSlot, nextName, normalizeProject,
+  relayout, songSeconds, stepSeconds, type Part, type Project, type Section
 } from './project'
 import type { ChatTurn } from './ipc'
 
@@ -180,7 +180,7 @@ export function normalizePlan(raw: Record<string, unknown>, project: Project): S
   for (const x of Array.isArray(raw.sections) ? raw.sections : []) {
     const r = (x ?? {}) as Record<string, unknown>
     const name = typeof r.name === 'string' ? r.name.trim().slice(0, 40) : ''
-    if (!name || sections.some((s) => same(s.name, name))) continue
+    if (!name || sections.length >= MAX_SECTIONS || sections.some((s) => same(s.name, name))) continue
     const old = project.sections.find((s) => same(s.name, name))
     // Only a section that exists can be kept.
     const write = r.write !== false || !old
@@ -191,10 +191,19 @@ export function normalizePlan(raw: Record<string, unknown>, project: Project): S
     const s = typeof n === 'string' ? sections.find((x) => same(x.name, n)) : undefined
     return s ? [s.name] : []
   })
+  // Keep within the longest song the timeline holds.
+  const room = MAX_SECONDS / stepSeconds(base.bpm)
+  let used = 0
+  const fits = (order.length ? order : sections.map((s) => s.name)).slice(0, MAX_SLOTS).filter((name) => {
+    const steps = sections.find((s) => s.name === name)!.bars * STEPS_PER_BAR
+    if (used && used + steps > room) return false
+    used += steps
+    return true
+  })
   return {
     message: typeof raw.message === 'string' && raw.message ? raw.message : 'Done.',
     title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, parts, sections,
-    order: order.length ? order : sections.map((s) => s.name)
+    order: fits
   }
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { loopOf, applyLoop, type Project } from '@shared/project'
+import { applyLoop, loopOf, MAX_PARTS, type Project } from '@shared/project'
 import { normalizeSong, type Note } from '@shared/song'
 import { newPart } from '../components/ArrangeTab'
 import type { Edit } from './useProject'
@@ -27,6 +27,7 @@ export function useKeys({ open, project, player, edit, selected, onSelect }: Arg
     const has = (id: string | null) => !!id && project.parts.some((t) => t.id === id)
     if (has(selected)) last.current = selected
     else if (has(last.current)) onSelect(last.current!)
+    else if (project.parts.length >= MAX_PARTS) onSelect(project.parts[0].id)
     else {
       const { notes: _none, ...t } = newPart('My Part', true)
       edit((p) => ({ ...p, parts: [t, ...p.parts] }))
