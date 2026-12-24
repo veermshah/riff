@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { creditAi } from '@shared/backing'
 import type { AiProgress, Settings } from '@shared/ipc'
 import type { ComposeSongRequest, ComposeSongResult } from '@shared/songwriter'
 import { adoptRewrite, type Project } from '@shared/project'
@@ -97,7 +98,7 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
       .catch((err): ComposeSongResult => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
       .then(async (res) => {
         if (jobs.get(given.id) === job) jobs.delete(given.id)
-        await land(given, res)
+        await land(given, res.ok ? { ...res, project: creditAi(res.project, 'notes') } : res)
         return res.ok
       })
     jobs.set(given.id, job)

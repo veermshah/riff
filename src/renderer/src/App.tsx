@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { creditAi } from '@shared/backing'
 import { audioIds, emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
@@ -13,6 +14,7 @@ import { renderMaster } from './lib/master'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { holdSong } from './lib/songLock'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
+import { useBacking } from './hooks/useBacking'
 import { progressText, useComposer } from './hooks/useComposer'
 import { StudioContext, type Studio, type Tab } from './hooks/studio'
 import { useKeys } from './hooks/useKeys'
@@ -78,6 +80,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
 
   const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
+  const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
 
   const composer = useComposer({
@@ -261,7 +264,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   }
 
   const studio: Studio = {
-    project, latest, edit, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    project, latest, edit, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
       if (settings.hasApiKey) return run()
       retry.current = run
@@ -369,8 +372,8 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
               project={project}
               canCompose={settings.hasApiKey}
               composing={composer.busy}
-              onType={(lyrics) => edit((p) => ({ ...p, lyrics }), false)}
-              onAccept={(lyrics) => edit((p) => ({ ...p, lyrics }))}
+              onType={(lyrics) => edit((p) => ({ ...p, lyrics, ...(lyrics.trim() ? {} : { ai: { ...p.ai, lyrics: false } }) }), false)}
+              onAccept={(lyrics) => edit((p) => creditAi({ ...p, lyrics }, 'lyrics'))}
               onSingIt={writeMelody}
               onOpenVocals={() => setTab('record')}
               onOpenSettings={() => setSettingsOpen('settings')}
