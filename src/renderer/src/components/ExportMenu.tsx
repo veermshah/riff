@@ -46,9 +46,7 @@ export function ExportMenu({ close, empty, onSaveFile, onOpenFile, onImportMidi 
   const audio = () => work('Making your song file…', async (ctl) => {
     const song = latest.current
     const { signal, onProgress = () => {} } = ctl
-    // Turning sound into an MP3 lifts its peaks a little, so it starts from a lower ceiling.
-    const master = format === 'mp3' ? { ...song.master, ceiling: song.master.ceiling - 1 } : song.master
-    const made = await renderMaster({ ...song, master }, takes.buffers, { unmastered: !mastered, signal, onProgress: (d) => onProgress(d * 0.85) })
+    const made = await renderMaster(song, takes.buffers, { unmastered: !mastered, signal, onProgress: (d) => onProgress(d * 0.85) })
     const file = await encodeAudio(made.audio, format, { tags: { title: song.title, artist: song.release.artist }, last: true, signal, onProgress: (d) => onProgress(0.85 + d * 0.15) })
     const path = await api.saveFile(file, song.title, FORMATS[format])
     if (!path) return null
