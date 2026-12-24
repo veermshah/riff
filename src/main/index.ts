@@ -38,6 +38,7 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      spellcheck: process.platform === 'darwin',
       // Playback and recording must not slow down when another window is in front.
       backgroundThrottling: false
     }
@@ -131,6 +132,8 @@ onShowWindow(showWindow)
 
 if (isOnlyCopy()) void app.whenReady().then(() => {
   setPermissions()
+  // Except on macOS, the spelling checker fetches its dictionary from Google. Riff contacts nobody unasked.
+  if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([])
   setMenu()
   createWindow()
   watchForNewVersion()
