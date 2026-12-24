@@ -2,8 +2,9 @@ import { accountClient, AccountError, accountThrough, remoteOf, type AccountUser
 import { ACCOUNT, accountsOn } from '@shared/accountConfig'
 import { emptyReport, syncCollection, SyncError, type Collection, type Remote, type Report, type SyncTrouble, type Table } from '@shared/sync'
 import { api, store as local } from './api'
-import { notes, onNotesSynced, songs } from './collections'
+import { notes, songs } from './collections'
 import { loadSong, onSongs } from './library'
+import { onNotes } from './notebook'
 import { claimAll, computerName, forgetAccount, marksOf, nameComputer } from './syncStore'
 
 // Who is signed in, and when to sync: a few seconds after you stop changing
@@ -116,6 +117,7 @@ export function startAccount() {
   started = true
   void computerName().then((computer) => set({ computer }))
   onSongs((id, synced) => { if (!synced) noticeChange('songs', id) })
+  onNotes((ids, synced) => { if (!synced) ids.forEach((id) => noticeChange('notes', id)) })
   window.addEventListener('focus', comeBack)
   document.addEventListener('visibilitychange', comeBack)
   window.addEventListener('online', () => { if (state.user) void syncNow() })
@@ -325,4 +327,3 @@ export async function renameComputer(name: string) {
 }
 
 export const isTrouble = (err: unknown): err is AccountError => err instanceof AccountError
-export { onNotesSynced }

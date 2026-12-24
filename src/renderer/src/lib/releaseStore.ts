@@ -30,6 +30,11 @@ export const lastPeople = async (): Promise<People | null> => {
 }
 /** The song is gone, so its cover and the names in it go too. */
 export const forgetRelease = (song: string) => Promise.all([covers.delete(song), people.delete(song)])
+/** Whether there is a cover, or any name, for this song. */
+export async function hasRelease(song: string): Promise<boolean> {
+  const p = await loadPeople(song)
+  return !!(await covers.get(song)) || !!p.owner.trim() || p.producers.length > 0 || p.writers.some((w) => w.name.trim())
+}
 /** For a copy of the song. */
 export async function copyRelease(from: string, to: string) {
   const [cover, names] = [await covers.get(from), await people.get(from)]

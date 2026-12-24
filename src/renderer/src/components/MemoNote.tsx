@@ -8,7 +8,8 @@ import { useStudio } from '../hooks/studio'
 import { toBuffer } from '../lib/audio'
 import { nativeContext } from '../lib/audioDevices'
 import { listen as hear } from '../lib/ears'
-import { getMemo } from '../lib/notebook'
+import { getMemo, hasMemo } from '../lib/notebook'
+import { homeOf } from '../lib/syncStore'
 import { PlayIcon, StopIcon } from './Icons'
 
 /** Play something once; returns how to stop it. */
@@ -66,6 +67,16 @@ export function MemoNote({ note }: { note: IdeaNote }) {
     setPlaying('')
   }
   useEffect(() => () => stop.current?.(), [])
+  /** Set when the sound isn't here: the computer that has it, or '' if that isn't known. */
+  const [away, setAway] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void hasMemo(note.id).then(async (here) => {
+      const home = here ? null : ((await homeOf(note.id)) ?? '')
+      if (live) setAway(home)
+    })
+    return () => { live = false }
+  }, [note.id])
 
   const { section } = player
   const melody = heard && melodyOf(heard, { bpm: note.memo?.bpm ?? project.bpm, key: project.key, steps: roomFor(project, section.id) * STEPS_PER_BAR, onBeat: !!note.memo?.bpm })
@@ -110,6 +121,7 @@ export function MemoNote({ note }: { note: IdeaNote }) {
   }
 
   const guide = as === 'vocal' && project.parts.find(isMelodyPart)
+  if (away !== null) return <p className="nb-memo">The sound of this memo is {away ? <>on <strong>{away}</strong></> : 'not on this computer'}. Voice memos stay on the computer they were recorded on.</p>
   return (
     <div className="nb-memo">
       <div className="nb-row">

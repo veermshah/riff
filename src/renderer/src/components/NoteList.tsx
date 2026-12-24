@@ -4,7 +4,8 @@ import { MAX_MEMO_SECONDS, newNote, notePreview, noteTitle, searchNotes, type Id
 import { useStudio } from '../hooks/studio'
 import { audioSeconds, fromBuffer } from '../lib/audio'
 import { ago, clock } from '../lib/format'
-import { deleteNotes, putMemo, saveNote, saveNotes } from '../lib/notebook'
+import { hasAccounts } from '../lib/account'
+import { deleteNotes, holdNote, putMemo, saveNote, saveNotes } from '../lib/notebook'
 import { CloseIcon, MicIcon } from './Icons'
 import { MemoNote } from './MemoNote'
 import { MemoTape } from './MemoTape'
@@ -200,7 +201,7 @@ export function NoteList({ notes, picked, onPick }: Props) {
       {notes?.length === 0 && !taping && (
         <div className="nb-none">
           <p>Nothing in here yet. Write something above, or drop files anywhere on this page: text, Markdown, Word documents, voice memos.</p>
-          <p className="muted">Notes belong to you, not to one song, so they are here whichever song is open. They stay on this computer. Only the ones you pick are sent to the AI, and only when you ask for a plan, lyrics or music.</p>
+          <p className="muted">Notes belong to you, not to one song, so they are here whichever song is open. They stay on this computer{hasAccounts && ', unless you sign in to a Riff account to have them on your other computers too'}. Only the ones you pick are sent to the AI, and only when you ask for a plan, lyrics or music.</p>
         </div>
       )}
       {!!notes?.length && !found.length && <p className="muted">No note has all of those words in it.</p>}
@@ -228,6 +229,8 @@ function NoteRow({ note, picked, open, onToggle, onOpen }: { note: IdeaNote; pic
     return () => window.clearTimeout(id)
   }, [open, text, note.text])
   useEffect(() => () => void latest.current(), [])
+  // A change from another computer waits until you're done with this one.
+  useEffect(() => (open ? holdNote(note.id) : undefined), [open, note.id])
 
   const title = noteTitle(note)
   const preview = notePreview(note)

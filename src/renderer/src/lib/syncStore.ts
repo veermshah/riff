@@ -1,3 +1,4 @@
+import type { IdeaNote } from '@shared/notes'
 import { normalizeProject, type Project } from '@shared/project'
 import type { Mark, Table } from '@shared/sync'
 import { api, store as local } from './api'
@@ -62,7 +63,7 @@ export interface Kept {
   /** A song as it was before. */
   project?: Project
   /** Or a note with a voice memo. */
-  note?: { id: string } & Record<string, unknown>
+  note?: IdeaNote
   /** When it was put here. */
   at: number
   /** The computer that made the change, if known. */

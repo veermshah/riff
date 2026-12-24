@@ -1,14 +1,22 @@
+import { normalizeNote, noteTitle, type IdeaNote } from '@shared/notes'
 import { audioIds, isBlank, normalizeProject, type Project } from '@shared/project'
 import { uniqueId } from '@shared/song'
 import { copyTitle, fingerprint, SyncError, type Collection, type Outcome } from '@shared/sync'
 import { storedTakes } from './audioStore'
-import { store } from './db'
 import { loadSong, saveSong, songIds, swapSong, type SongRecord } from './library'
-import { computerName, foreignTo, goneFrom, homeOf, keep, marksOf, setHome } from './syncStore'
+import { copyMemo, dropMemo, hasMemo, isNoteFree, loadNote, noteIds, saveNote, swapNote } from './notebook'
+import { copyRelease, forgetRelease, hasRelease } from './releaseStore'
+import { computerName, dropKept, foreignTo, goneFrom, homeOf, keep, listKept, marksOf, setHome, type Kept } from './syncStore'
 
 // The songs and notes on this computer, as the sync in shared/sync.ts sees them.
-// What it may never do is lose a recording: those stay on the computer they were
-// made on, so whatever another computer throws away is put aside here first.
+//
+// Only what is put in a parcel by pack() leaves the computer: the song itself and
+// which computer has its recordings. Recordings, covers, legal names, the
+// conversation with the AI and every key or sign-in are stored elsewhere and
+// never read here, except to see whether they exist.
+//
+// And because those exist only here, whatever another computer throws away is
+// put aside first if any of them go with it.
 
 /** Raise it when a song or note changes shape in a way an older Riff would damage. */
 const FORMAT = 1
@@ -34,6 +42,13 @@ export const setOpenSong = (song: OpenSong) => {
 
 const asRead = (r: Record<string, unknown>, format = r.v) => typeof format === 'number' && format <= FORMAT
 
+/** Remember where recordings are, unless that is known already. */
+function learnHomes(found: Record<string, unknown>) {
+  for (const [take, home] of Object.entries(found)) {
+    if (typeof home === 'string' && home) void homeOf(take).then((known) => { if (!known) void setHome(take, home.slice(0, 60)) })
+  }
+}
+
 /** Do something with a song nobody has open, here or in another window. */
 async function alone(id: string, act: () => Promise<Outcome>): Promise<Outcome> {
   if (!navigator.locks) return act()
@@ -48,14 +63,13 @@ const released = async (id: string) => {
 const print = (r: SongRecord | null) => (r ? fingerprint(r.project) : null)
 
 export function songs(account: string): Collection<SongRecord> {
-  /** Put the song aside if this version drops recordings that are stored here. */
+  /** Put the song aside if this version drops recordings that are stored here, or the song has a cover or legal names, which are only here. */
   const protect = async (now: SongRecord | null, next: SongRecord | null, by: string) => {
     if (!now) return
     const stays = new Set(next ? audioIds(next.project) : [])
     const dropped = audioIds(now.project).filter((id) => !stays.has(id))
-    if (!dropped.length) return
-    const here = await storedTakes()
-    if (!dropped.some((id) => here.has(id))) return
+    const here = dropped.length ? await storedTakes() : null
+    if (!dropped.some((id) => here!.has(id)) && (next || !(await hasRelease(now.project.id)))) return
     if (!(await keep({ title: now.project.title, project: now.project, by, deleted: !next }))) throw new SyncError('storage')
   }
 
@@ -86,9 +100,7 @@ export function songs(account: string): Collection<SongRecord> {
     unpack(row, here) {
       const d = row.data!
       if (!asRead(d)) return null
-      for (const [take, home] of Object.entries((d.takes ?? {}) as Record<string, unknown>)) {
-        if (typeof home === 'string') void homeOf(take).then((known) => { if (!known) void setHome(take, home.slice(0, 60)) })
-      }
+      learnHomes((d.takes ?? {}) as Record<string, unknown>)
       return { project: { ...normalizeProject(d.project), id: row.id }, turns: here?.turns ?? [], updatedAt: row.updatedAt }
     },
     async replace(id, same, next, from) {
@@ -115,11 +127,13 @@ export function songs(account: string): Collection<SongRecord> {
       if (!now || !same(now)) return { outcome: 'changed' }
       // Both versions play the same recordings: a take's original is never altered, and its tuning is worked out again per song.
       const copy: SongRecord = { ...now, project: { ...now.project, id: uniqueId('song'), title: copyTitle(now.project.title, await computerName()) } }
+      await copyRelease(id, copy.project.id)
       if (!(await saveSong(copy, !!song))) throw new SyncError('storage')
       if (song) {
         // Changed while the copy was being stored: start over with the newest.
         if (!same(song.read()) || !song.free()) {
           await swapSong(copy.project.id, () => true, null)
+          await forgetRelease(copy.project.id)
           return { outcome: 'changed' }
         }
         song.moveTo(copy)
@@ -138,57 +152,41 @@ export function songs(account: string): Collection<SongRecord> {
 // Notes
 // ---------------------------------------------------------------------------
 
-export type AnyNote = { id: string; text: string } & Record<string, unknown>
-
-const notebook = store<AnyNote>({ name: 'riff-library', version: 1, stores: ['songs', 'notes', 'meta'] }, 'notes')
-/** The sound of voice memos, under the id of their note. It stays on this computer. */
-const memos = store<unknown>({ name: 'riff-memos', version: 1, stores: ['audio'] }, 'audio')
-
-const asNote = (raw: unknown): AnyNote | null => {
-  const n = raw as Partial<AnyNote> | null
-  return n && typeof n.id === 'string' && typeof n.text === 'string' ? (n as AnyNote) : null
-}
-
-const noteWatchers = new Set<() => void>()
-/** Called when syncing changed the notebook. */
-export const onNotesSynced = (cb: () => void) => {
-  noteWatchers.add(cb)
-  return () => { noteWatchers.delete(cb) }
-}
-const tellNotes = () => noteWatchers.forEach((w) => w())
-
-const firstLine = (n: AnyNote) => n.text.trim().split('\n')[0].slice(0, 80) || 'Voice memo'
-
-export function notes(account: string): Collection<AnyNote> {
+export function notes(account: string): Collection<IdeaNote> {
   return {
     table: 'notes',
-    ids: () => notebook.keys(),
-    get: async (id) => asNote(await notebook.get(id)),
-    pack: async (n) => ({ title: '', data: { v: FORMAT, device: await computerName(), note: n } }),
+    ids: noteIds,
+    get: loadNote,
+    async pack(n) {
+      // The sound of a memo doesn't travel, only the name of the computer that has it.
+      let home = n.memo ? await homeOf(n.id) : null
+      if (n.memo && !home && (await hasMemo(n.id))) await setHome(n.id, (home = await computerName()))
+      return { title: '', data: { v: FORMAT, device: await computerName(), note: n, ...(home ? { memo: home } : {}) } }
+    },
     // When it was last touched is no reason to keep two of them.
     content: ({ updatedAt: _u, ...n }) => n,
     unpack(row) {
-      const n = asRead(row.data!) ? asNote(row.data!.note) : null
+      const d = row.data!
+      const n = asRead(d) ? normalizeNote(d.note) : null
+      if (n && typeof d.memo === 'string') learnHomes({ [row.id]: d.memo })
       return n && { ...n, id: row.id }
     },
     async replace(id, same, next, from) {
-      const now = asNote(await notebook.get(id))
-      if (now && !next && (await memos.get(id)) && !(await keep({ title: firstLine(now), note: now, by: from.device, deleted: true }))) throw new SyncError('storage')
-      let agreed = false
-      const ok = await notebook.change(id, (raw) => ((agreed = same(asNote(raw))) ? next : undefined))
-      if (!ok) throw new SyncError('storage')
-      if (agreed) tellNotes()
-      return agreed ? 'done' : 'changed'
+      const now = await loadNote(id)
+      if (now && !next && (await hasMemo(id)) && !(await keep({ title: noteTitle(now), note: now, by: from.device, deleted: true }))) throw new SyncError('storage')
+      const done = await swapNote(id, same, next)
+      if (done === 'failed') throw new SyncError('storage')
+      return done
     },
     async fork(id, same) {
-      const now = asNote(await notebook.get(id))
+      const now = await loadNote(id)
       if (!now || !same(now)) return { outcome: 'changed' }
+      if (!(await isNoteFree(id))) return { outcome: 'busy' }
       const copy = { ...now, id: uniqueId('n') }
-      const memo = await memos.get(id)
-      if (memo) await memos.put(copy.id, memo)
-      if (!(await notebook.put(copy.id, copy))) throw new SyncError('storage')
-      tellNotes()
-      return { outcome: 'done', title: firstLine(now) }
+      if (!(await copyMemo(id, copy.id)) || !(await saveNote(copy))) throw new SyncError('storage')
+      const home = await homeOf(id)
+      if (home) await setHome(copy.id, home)
+      return { outcome: 'done', title: noteTitle(now) }
     },
     marks: marksOf(account, 'notes'),
     gone: goneFrom('notes'),
@@ -196,14 +194,29 @@ export function notes(account: string): Collection<AnyNote> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Set aside
+// ---------------------------------------------------------------------------
+
 /** Bring back something another computer took away. */
-export async function bringBack(k: { title: string; project?: Project; note?: AnyNote | ({ id: string } & Record<string, unknown>) }): Promise<boolean> {
-  if (k.project) return saveSong({ project: { ...normalizeProject(k.project), id: uniqueId('song'), title: copyTitle(k.title, '') }, turns: [], updatedAt: Date.now() }, false)
-  const note = asNote(k.note)
-  const ok = !!note && (await notebook.put(note.id, note))
-  if (ok) tellNotes()
-  return ok
+export async function bringBack(k: Kept): Promise<boolean> {
+  if (k.project) {
+    const project = { ...normalizeProject(k.project), id: uniqueId('song'), title: copyTitle(k.title, '') }
+    await copyRelease(k.project.id, project.id)
+    if (!(await saveSong({ project, turns: [], updatedAt: Date.now() }, false))) return false
+  } else {
+    const note = normalizeNote(k.note)
+    if (!note || !(await saveNote(note))) return false
+  }
+  await dropKept(k.key)
+  return true
 }
 
-/** The sound of a memo whose note is gone for good. Song recordings are cleared by the library. */
-export const dropMemo = (note: string) => memos.delete(note)
+/** Delete it here too, for good. The library clears away recordings nothing refers to any more. */
+export async function letGo(k: Kept) {
+  await dropKept(k.key)
+  if (k.note) await dropMemo(k.note.id)
+  const { project } = k
+  // The cover and names are still needed if the song, or another version of it set aside, is here.
+  if (project && !(await loadSong(project.id)) && !(await listKept())?.some((o) => o.project?.id === project.id)) await forgetRelease(project.id)
+}

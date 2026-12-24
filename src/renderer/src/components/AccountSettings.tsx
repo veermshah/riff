@@ -5,10 +5,10 @@ import { useAccount } from '../hooks/useAccount'
 import {
   account, adoptForeign, confirmEmail, deleteAccount, hasAccounts, isTrouble, renameComputer, resetPassword, signIn, signOut, syncNow
 } from '../lib/account'
-import { bringBack, dropMemo } from '../lib/collections'
+import { bringBack, letGo } from '../lib/collections'
 import { exportAll } from '../lib/exportAll'
 import { ago } from '../lib/format'
-import { dropKept, listKept, onKept, type Kept } from '../lib/syncStore'
+import { listKept, onKept, type Kept } from '../lib/syncStore'
 
 type Step = 'start' | 'in' | 'up' | 'confirm' | 'forgot' | 'reset'
 
@@ -50,7 +50,7 @@ function WhatSyncs() {
     <details className="fold">
       <summary>What is synced, and what isn't</summary>
       <p><strong>Synced:</strong> your songs with their notes and lyrics, your notebook, and release details such as artist name and date.</p>
-      <p><strong>Stays on this computer:</strong> recordings and voice memos, legal names, what you and the AI said to each other, API keys and sign-ins. On your other computers a song opens without its recordings, and Riff tells you which computer has them.</p>
+      <p><strong>Stays on this computer:</strong> recordings and voice memos, covers, the legal names you enter for a release, what you and the AI said to each other, and API keys and sign-ins. On your other computers a song opens without its recordings, and Riff tells you which computer has them.</p>
       <p>No other account can open your songs. They are kept on a server and not encrypted end to end, so whoever runs that server could read them.</p>
     </details>
   )
@@ -327,17 +327,15 @@ function SetAside() {
 
   const restore = (k: Kept) => run('Bringing it back…', async () => {
     if (!(await bringBack(k))) throw new Error("That couldn't be stored on this computer. Free up some space and try again.")
-    await dropKept(k.key)
   })
   const drop = async (k: Kept) => {
-    if (k.note) await dropMemo(k.note.id)
-    await dropKept(k.key)
+    await letGo(k)
     setSure(null)
   }
   return (
     <section>
-      <h3>Set aside with your recordings</h3>
-      <p>These were deleted on another computer, but the recordings are here. Riff keeps them until you decide.</p>
+      <h3>Set aside for you</h3>
+      <p>These were deleted on another computer, but recordings, a cover or names that belong to them are only here. Riff keeps them until you decide.</p>
       <ul className="account-list">
         {kept.map((k) => (
           <li key={k.key}>
@@ -370,7 +368,7 @@ function Download() {
   return (
     <section>
       <h3>Download everything</h3>
-      <p>One zip file with every song on this computer as a project file, recordings included, and your notebook as text.</p>
+      <p>One zip file with every song on this computer as a project file, recordings included, and your notebook as text. It also has your covers and <strong>the legal names you entered</strong>, so think before you pass it on.</p>
       <div className="setup-row">
         <button disabled={!!busy} onClick={() => { setDone(''); void run('Packing…', async () => setDone((await exportAll()) ?? '')) }}>{busy || 'Download everything'}</button>
         {done && <span role="status" className="who">{done}</span>}

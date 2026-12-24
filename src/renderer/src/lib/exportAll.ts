@@ -1,17 +1,20 @@
 import { strToU8, zip, type AsyncZippable } from 'fflate'
 import { safeName } from '@shared/files'
 import type { FileKind } from '@shared/ipc'
+import { noteTitle } from '@shared/notes'
 import { normalizeProject } from '@shared/project'
+import type { People } from '@shared/release'
 import { api } from './api'
-import { store } from './db'
-import type { AnyNote } from './collections'
 import { listSongs } from './library'
+import { getMemo, listNotes } from './notebook'
 import { packProject } from './projectFile'
+import { covers, loadPeople } from './releaseStore'
 import { listKept } from './syncStore'
 import { encodeWav } from './wav'
 
 // Everything on this computer in one file: project files that Riff opens again,
-// and the notebook as plain text.
+// the notebook as plain text, and what belongs to a release. That includes legal
+// names, which nothing else takes off this computer; the button says so.
 
 const ZIP: FileKind = { label: 'Zip', ext: ['zip'] }
 /** More than this doesn't fit in one piece of memory. */
@@ -36,16 +39,20 @@ export async function exportAll(): Promise<string | null> {
   for (const { project } of songs) add('Songs', project.title, 'riff', await packProject(project))
   for (const k of (await listKept()) ?? []) if (k.project) add('Set aside', k.title, 'riff', await packProject(normalizeProject(k.project)))
 
-  const notes = (await store<AnyNote>({ name: 'riff-library', version: 1, stores: ['songs', 'notes', 'meta'] }, 'notes').all()).filter((n) => typeof n?.text === 'string')
+  for (const { project } of songs) {
+    const cover = await covers.get(project.id)
+    if (cover) add('Release', `${project.title} cover`, 'jpg', new Uint8Array(await cover.file.arrayBuffer()))
+    const names = namesText(await loadPeople(project.id))
+    if (names) add('Release', `${project.title} legal names`, 'txt', strToU8(names))
+  }
+
+  const notes = await listNotes()
   if (notes.length) {
-    const time = (n: AnyNote) => (typeof n.createdAt === 'number' ? n.createdAt : 0)
-    notes.sort((a, b) => time(b) - time(a))
-    add('Notebook', 'Notes', 'txt', strToU8(notes.map((n) => `${time(n) ? new Date(time(n)).toLocaleString() : ''}\n\n${n.text.trim()}\n`).join('\n----------\n\n')))
+    add('Notebook', 'Notes', 'txt', strToU8(notes.map((n) => `${n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}\n\n${n.text.trim()}\n`).join('\n----------\n\n')))
     add('Notebook', 'Notes', 'json', strToU8(JSON.stringify(notes, null, 2)))
-    const memos = store<{ sampleRate: number; pcm: Int16Array }>({ name: 'riff-memos', version: 1, stores: ['audio'] }, 'audio')
     for (const n of notes) {
-      const m = await memos.get(n.id)
-      if (m?.pcm?.length) add('Notebook', n.text.trim().split('\n')[0].slice(0, 60) || 'Voice memo', 'wav', encodeWav([Float32Array.from(m.pcm, (v) => v / 32767)], m.sampleRate))
+      const memo = n.memo && (await getMemo(n.id))
+      if (memo) add('Notebook', noteTitle(n), 'wav', encodeWav(memo.channels, memo.sampleRate))
     }
   }
   if (!names.size) throw new Error('There is nothing to download yet.')
@@ -54,4 +61,13 @@ export async function exportAll(): Promise<string | null> {
   const day = new Date().toLocaleDateString('en-CA')
   const path = await api.saveFile(bytes, `Riff ${day}`, ZIP)
   return path && `Saved ${songs.length} ${songs.length === 1 ? 'song' : 'songs'}${notes.length ? ` and ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : ''} to ${path}`
+}
+
+function namesText({ writers, producers, owner }: People): string {
+  const did = (w: People['writers'][number]) => [w.words && 'words', w.music && 'music'].filter(Boolean).join(' and ')
+  return [
+    ...writers.filter((w) => w.name.trim()).map((w) => `Writer: ${w.name}${did(w) && ` (${did(w)})`}`),
+    ...producers.filter((p) => p.trim()).map((p) => `Producer: ${p}`),
+    ...(owner.trim() ? [`Owner: ${owner}`] : [])
+  ].join('\n')
 }
