@@ -43,6 +43,8 @@ const TOKENS: Record<string, number> = {
 }
 
 
+const STRESS = new Set([TOKENS['ˈ'], TOKENS['ˌ']])
+
 type Role = 'pad' | 'gap' | 'onset' | 'vowel' | 'coda'
 
 interface Token {
@@ -103,9 +105,16 @@ function spell(phrase: Sung[]): Token[] {
     const v = s.phonemes.findIndex(isVowel)
     const at = v < 0 ? 0 : v
     for (const p of s.phonemes.slice(0, at)) put(SOUND[p], 'onset', k)
-    if (s.stress) put(s.stress === 1 ? 'ˈ' : 'ˌ', 'vowel', k)
+    const X = (globalThis as any).X ?? {}
     const vowel = s.phonemes[at]
-    put(!s.stress && vowel === 'AH' ? 'ə' : !s.stress && vowel === 'ER' ? 'əɹ' : SOUND[vowel], 'vowel', k)
+    const sound = !s.stress && vowel === 'AH' ? 'ə' : !s.stress && vowel === 'ER' ? 'əɹ' : SOUND[vowel]
+    const mark = s.stress ? (s.stress === 1 ? 'ˈ' : 'ˌ') : X.always ? 'ˌ' : ''
+    const first = (X.split && ({ I: 'ɑ', W: 'æ', A: 'ɛ', O: 'ɔ', Y: 'ɔ' } as any)[sound[0]]) || sound[0]
+    const from = tokens.length
+    put(mark + (X.v === 'double' ? first : X.v === 'triple' ? first + first : '') + sound, 'vowel', k)
+    // which token holds
+    const hold = X.v === 'mark' ? 0 : X.v === 'double' ? mark.length : X.v === 'triple' ? mark.length + 1 : mark.length
+    ;(tokens[Math.min(tokens.length - 1, from + hold)] as any).hold = true
     for (const p of s.phonemes.slice(at + 1)) put(SOUND[p], 'coda', k)
   })
   put('.', 'pad', -1)
@@ -121,9 +130,11 @@ function timing(phrase: Sung[], tokens: Token[], natural: Float32Array, from: nu
   const share = (k: number, role: Role, a: number, b: number) => {
     const mine = tokens.flatMap((t, i) => (t.syllable === k && t.role === role ? [i] : []))
     const total = mine.reduce((x, i) => x + long[i], 0)
+    // A long note holds the vowel itself, not the way into it or out of it.
+    const held = role === 'vowel' && b - a > total ? mine.find((i) => (tokens[i] as any).hold) : undefined
     let at = a
     for (const i of mine) {
-      at += total ? (long[i] / total) * (b - a) : 0
+      at += held === undefined ? (total ? (long[i] / total) * (b - a) : 0) : long[i] + (i === held ? b - a - total : 0)
       ends[i] = at
     }
   }
@@ -189,7 +200,7 @@ export function sungPitch(phrase: Sung[], voice: Pick<SingerVoice, 'shift' | 'vi
 }
 
 /** Sing one phrase. `from` is the time of the first sample. */
-export async function singPhrase(speaker: Speaker, phrase: Sung[], voice: SingerVoice): Promise<{ from: number; audio: Float32Array }> {
+export async function singPhrase(speaker: Speaker, phrase: Sung[], voice: SingerVoice): Promise<{ from: number; audio: Float32Array; tokens: Token[]; steps: number[]; plan: Plan }> {
   const tokens = spell(phrase)
   const ids = tokens.map((t) => t.id)
   const natural = await speaker.plan(ids, voice.style)
@@ -210,5 +221,5 @@ export async function singPhrase(speaker: Speaker, phrase: Sung[], voice: Singer
     }
     at += steps[i]
   })
-  return { from, audio: await speaker.speak(ids, voice.style, steps, f0, energy) }
+  return { from, audio: await speaker.speak(ids, voice.style, steps, f0, energy), tokens, steps, plan: { durations: natural.durations, f0, energy } }
 }
