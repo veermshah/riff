@@ -127,6 +127,21 @@ describe('uploading', () => {
     expect(world.events.some((e) => e.waiting)).toBe(true)
   }, 20_000)
 
+  it('waits when the line stays dead, and later goes on where it stopped', async () => {
+    await connect()
+    const { send } = await import('../src/main/youtube/upload')
+    const bytes = video(2_500_000)
+    const u = { bytes, type: 'video/webm', resource: videoResource(details), address: '', sent: 0 }
+    const opts = { signal: new AbortController().signal, pause: 1, onProgress: (p: { done: number }) => { if (p.done > 0.4 && u.sent < 1_100_000) mock.hiccups = 99 } }
+    await expect(send(u, opts)).rejects.toMatchObject({ problem: 'paused' })
+    expect(u.sent).toBe(1024 * 1024)
+    mock.hiccups = 0
+    mock.seen = []
+    expect(await send(u, { ...opts, onProgress: () => {} })).toBe(mock.videos[0].id)
+    expect(mock.seen.map((x) => x.body)).toEqual(['bytes */2500000', 'bytes 1048576-2097151/2500000', 'bytes 2097152-2499999/2500000'])
+    expect(Buffer.compare(mock.videos[0].bytes, Buffer.from(bytes))).toBe(0)
+  })
+
   it('asks what arrived when a piece came twice, but takes a real no for an answer', async () => {
     await connect()
     mock.mixups = 2

@@ -88,17 +88,23 @@ export async function send(u: Upload, { signal, onProgress, pause = 1000 }: Opti
   // After any doubt, ask how much has arrived before sending more.
   let doubt = !!u.address
   let objected = -1
+  let furthest = u.sent
   for (;;) {
     try {
       if (!u.address) await begin(u, signal)
+      const before = u.sent
       const video = await put(u, doubt ? null : u.bytes.subarray(u.sent, u.sent + PIECE), signal)
       if (video) {
         if (typeof video.id !== 'string' || !/^[\w-]{6,20}$/.test(video.id)) throw new YouTubeError('failed', 'The video was sent, but YouTube didn’t confirm it. Look in YouTube Studio before you try again.')
         onProgress({ done: 1, waiting: false })
         return video.id
       }
+      // A piece went up and nothing arrived: slow down like after any other failure.
+      if (!doubt && u.sent <= before) throw new YouTubeError('offline', '')
       doubt = false
-      failed = 0
+      // Hearing how much arrived isn't progress; more of it is.
+      if (u.sent > furthest) failed = 0
+      furthest = Math.max(furthest, u.sent)
       onProgress({ done: u.sent / total, waiting: false })
     } catch (err) {
       if (!(err instanceof YouTubeError)) throw err
