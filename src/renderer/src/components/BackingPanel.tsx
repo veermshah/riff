@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import type { AiTask } from '@shared/backing'
-import { bandLane, hearBefore, hearVersion, missingEnd, nameOf, versionsOf, type VersionGroup } from '@shared/backingLanes'
+import { bandLane, ENDING, hearBefore, hearVersion, missingEnd, nameOf, versionsOf, type VersionGroup } from '@shared/backingLanes'
 import { ADDABLE, type Addable, type BackingStatus } from '@shared/backingCalls'
 import { stepSeconds, type Lane } from '@shared/project'
 import type { BackingWork } from '../hooks/useBacking'
@@ -126,7 +126,7 @@ function Versions({ lane }: { lane: Lane }) {
         <div key={`${g.label}${g.range[0]}`} className="backing-group">
           <span>{g.label}</span>
           <div className="seg small" role="group" aria-label={`Versions of ${g.label}`}>
-            {!g.whole && <button className={g.versions.some((v) => v.heard) ? '' : 'on'} onClick={() => listen(() => edit((p) => hearBefore(p, lane.id, g)), g)}>Before</button>}
+            {!g.whole && g.label !== ENDING && <button className={g.versions.some((v) => v.heard) ? '' : 'on'} onClick={() => listen(() => edit((p) => hearBefore(p, lane.id, g)), g)}>Before</button>}
             {g.versions.map((v) => (
               <button key={v.take.id} className={v.heard ? 'on' : ''} aria-pressed={v.heard} title={`${v.take.name}: ${v.take.source?.prompt ?? ''}`} onClick={() => listen(() => edit((p) => hearVersion(p, lane.id, v.take.id)), g)}>
                 {v.name}

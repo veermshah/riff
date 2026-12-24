@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { AiSource, AiTask } from '@shared/backing'
-import { addVersion, bandLane, endRange, laneFor, LANE_NAME, nameOf, pieceWindow, settle } from '@shared/backingLanes'
+import { addVersion, bandLane, ENDING, endRange, laneFor, LANE_NAME, nameOf, pieceWindow, settle } from '@shared/backingLanes'
 import type { Addable, BackingJob, BackingProblem, BackingProgress } from '@shared/backingCalls'
 import { DEFAULT_TUNE } from '@shared/song'
 import { MAX_LANES, newTakeId, songSeconds, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
@@ -153,7 +153,7 @@ async function run(ask: BackingAsk, p: Project, takes: Takes) {
         timing = ask.task === 'vocal' && fit.verdict === 'unsure' ? undefined : fit.verdict
       }
       if (!live()) return
-      const label = window ? nameOf(p, window.make) : 'Version'
+      const label = !window ? 'Version' : ask.task === 'extend' ? ENDING : nameOf(p, window.make)
       const take: Take = {
         id: newTakeId(), name: label, kind: 'imported', start, duration: audioSeconds(audio), tune: { ...DEFAULT_TUNE, on: false },
         source: {

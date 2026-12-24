@@ -13,7 +13,7 @@ const MESSAGES: Record<BackingProblem, string> = {
   forgotten: 'ACE-Step was restarted while it was working, so this version is gone. Try again.',
   memory: 'Your graphics card ran out of memory. Close other apps that use it, such as games, video editors or browser tabs. If it still happens, work on a shorter song.',
   disk: 'The disk is full, so ACE-Step could not save its files. Free up some space and try again.',
-  download: "ACE-Step couldn't download its music model. Check your internet connection and try again. It carries on where it stopped.",
+  download: "ACE-Step couldn't download its music model. Check your internet connection and try again.",
   busy: 'ACE-Step has too many songs waiting. Give it a few minutes, then try again.',
   slow: 'This took far too long, so Riff gave up on it. ACE-Step may be running without a graphics card. Try a shorter song, or start ACE-Step again.',
   locked: 'This ACE-Step asks for a key. Start it without one, so Riff can use it.',

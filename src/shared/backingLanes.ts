@@ -5,6 +5,8 @@ import { hearTake, layout, newLane, placesOf, relayout, stepSeconds, totalSteps,
 // lane, so they are compared, mixed and cut together like any recording.
 
 export const LANE_NAME = 'AI backing'
+/** Music added where a track stopped before the song did. */
+export const ENDING = 'Ending'
 
 /** Audio kept either side of a section that was made again, so the joins blend. Shorter than the shortest step. */
 export const MARGIN = 0.04
@@ -83,7 +85,7 @@ export function versionsOf(p: Project, lane: Lane): VersionGroup[] {
     const range = reachOf(take, p.bpm)
     let group = groups.find((g) => (whole ? g.whole : !g.whole && Math.abs(g.range[0] - range[0]) < 1 && Math.abs(g.range[1] - range[1]) < 1))
     if (!group) {
-      group = { label: whole ? 'Whole song' : nameOf(p, range), range, whole, versions: [] }
+      group = { label: whole ? 'Whole song' : take.source?.task === 'extend' ? ENDING : nameOf(p, range), range, whole, versions: [] }
       groups.push(group)
     }
     const heard = whole
