@@ -81,7 +81,7 @@ export function Strip({ item, heard, open, onOpen, bar }: Props) {
       {open && (
         <div className="strip-sound">
           {voice && <Presets lane={x as Lane} current={preset} changed={changed} onMix={(m) => update({ mix: m })} />}
-          <Sound mix={mix} plain={plain} bpm={project.bpm} onChange={(patch, first) => update({ mix: { ...x.mix, ...patch } }, first)} />
+          <Sound mix={mix} plain={plain} bpm={project.bpm} audio={item.kind === 'lane'} onChange={(patch, first) => update({ mix: { ...x.mix, ...patch } }, first)} />
           {changed && !voice && <button className="link strip-reset" onClick={() => update({ mix: x.mix?.pan ? { pan: x.mix.pan } : undefined })}>Back to how it was</button>}
         </div>
       )}
@@ -91,7 +91,8 @@ export function Strip({ item, heard, open, onOpen, bar }: Props) {
 
 function Presets({ lane, current, changed, onMix }: { lane: Lane; current?: VocalPreset; changed: boolean; onMix: (m: Partial<ChannelMix> | undefined) => void }) {
   const { takes } = useStudio()
-  const use = (p: VocalPreset) => {
+  const use = async (p: VocalPreset) => {
+    await takes.ready()
     const pieces = lane.clips.flatMap((c) => {
       const b = takes.buffers.get(c.take)
       if (!b) return []
@@ -104,14 +105,14 @@ function Presets({ lane, current, changed, onMix }: { lane: Lane; current?: Voca
     <div className="strip-presets">
       <div className="styles" role="group" aria-label="Voice sound">
         <button className={`chip${changed ? '' : ' on'}`} aria-pressed={!changed} onClick={() => onMix(lane.mix?.pan ? { pan: lane.mix.pan } : undefined)}>As recorded</button>
-        {VOCAL_PRESETS.map((p) => <button key={p.id} className={`chip${current?.id === p.id ? ' on' : ''}`} aria-pressed={current?.id === p.id} onClick={() => use(p)}>{p.name}</button>)}
+        {VOCAL_PRESETS.map((p) => <button key={p.id} className={`chip${current?.id === p.id ? ' on' : ''}`} aria-pressed={current?.id === p.id} onClick={() => void use(p)}>{p.name}</button>)}
       </div>
       <p>{current ? current.text : changed ? 'Your own settings.' : 'Pick a sound for your voice. Riff sets the level and the noise gate to suit your recording.'}</p>
     </div>
   )
 }
 
-function Sound({ mix, plain, bpm, onChange }: { mix: ChannelMix; plain: ChannelMix; bpm: number; onChange: (patch: Partial<ChannelMix>, first: boolean) => void }) {
+function Sound({ mix, plain, bpm, audio, onChange }: { mix: ChannelMix; plain: ChannelMix; bpm: number; audio: boolean; onChange: (patch: Partial<ChannelMix>, first: boolean) => void }) {
   const knob = (key: keyof ChannelMix, label: string, hint: string, min: number, max: number, step: number, show: (v: number) => string) => (
     <Slider key={key} label={label} hint={hint} value={mix[key]} min={min} max={max} step={step} show={show} normal={plain[key]} onChange={(v, first) => onChange({ [key]: v }, first)} />
   )
@@ -132,10 +133,10 @@ function Sound({ mix, plain, bpm, onChange }: { mix: ChannelMix; plain: ChannelM
       </fieldset>
       <fieldset>
         <legend>Dynamics</legend>
-        {knob('gain', 'Boost', 'Louder or quieter before anything else. For takes that came out too soft.', -12, 24, 0.5, signed)}
-        {knob('gate', 'Noise gate', 'Turns the room down while nobody sings. Too much cuts off quiet words.', 0, 1, 0.01, share)}
+        {knob('gain', 'Boost', audio ? 'Louder or quieter before anything else. For takes that came out too soft.' : 'Louder or quieter before anything else.', -12, 24, 0.5, signed)}
+        {audio && knob('gate', 'Noise gate', 'Turns the room down while nobody sings. Too much cuts off quiet words.', 0, 1, 0.01, share)}
         {knob('comp', 'Compression', 'Brings loud and quiet closer together.', 0, 1, 0.01, share)}
-        {knob('deess', 'De-esser', 'Softens sharp S and T sounds.', 0, 1, 0.01, share)}
+        {audio && knob('deess', 'De-esser', 'Softens sharp S and T sounds.', 0, 1, 0.01, share)}
       </fieldset>
       <fieldset>
         <legend>Space</legend>
