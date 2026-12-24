@@ -41,6 +41,8 @@ export interface MasterReport {
 /** More limiting than this does audible harm, so mastering stops there. */
 const MOST_STRAIN = 12
 const AUDIBLE_STRAIN = 6
+/** How far under the ceiling the limiter aims, dB. */
+export const MARGIN = 0.35
 /** How far single hits may stand above the song's own loudness, dB. */
 const HITS_ROOM = 6
 
@@ -117,8 +119,8 @@ export function masterMix(x: Float32Array[], sampleRate: number, settings: Maste
   onProgress(0.25)
 
   // Limiting takes some loudness away again, so home in on the right gain.
-  // Aim a little low: other meters read up to 0.15 dB higher, and formats round.
-  const ceiling = settings.ceiling - 0.2
+  // Aim a little low: no two meters agree on peaks between samples, and formats round.
+  const ceiling = settings.ceiling - MARGIN
   let gain = settings.target - before.integrated
   let last: { gain: number; loud: number } | null = null
   let short = false

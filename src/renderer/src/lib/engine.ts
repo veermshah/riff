@@ -160,6 +160,7 @@ export class Engine {
   }
 
   stop() {
+    this.stopReference()
     this.silence()
     this.metronome = false
     this.changed()
@@ -176,6 +177,28 @@ export class Engine {
   /** Headphone level of the music while recording, 0..1. The mix stays as it is. */
   setMusicVolume(v: number) {
     this.monitor.gain.rampTo(v, 0.03)
+  }
+
+  private reference: { src: Tone.ToneBufferSource; level: Tone.Gain } | null = null
+
+  /** Hear another recording in place of the song, which keeps running silently so switching back is instant. */
+  playReference(buffer: AudioBuffer, from: number, level: number) {
+    this.stopReference()
+    const gain = new Tone.Gain(level).connect(this.output.direct)
+    const src = new Tone.ToneBufferSource({ url: buffer, loop: true, fadeIn: 0.02, fadeOut: 0.02 }).connect(gain)
+    src.start(this.context.immediate() + 0.02, from)
+    this.reference = { src, level: gain }
+    this.output.songLevel(0)
+  }
+
+  /** Back to the song, at this level (linear). */
+  stopReference(song = 1) {
+    this.output.songLevel(song)
+    if (!this.reference) return
+    const { src, level } = this.reference
+    this.reference = null
+    src.onended = () => level.dispose()
+    src.stop(this.context.immediate())
   }
 
   private silence() {

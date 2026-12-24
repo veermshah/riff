@@ -37,3 +37,28 @@ export function tonalBalance(channels: Float32Array[], sampleRate: number): Bala
   const [low, mid, high] = sums.map((s) => (total > 0 ? 10 * Math.log10(Math.max(s / total, 1e-9)) : 0))
   return { low, mid, high }
 }
+
+export interface ToneGap {
+  band: keyof Balance
+  /** dB more (or less) than the other song, once both are equally loud. */
+  gap: number
+  text: string
+}
+
+const WORDS: Record<keyof Balance, { name: string; more: string; less: string }> = {
+  low: { name: 'lows', more: 'Turn the bass or kick down a little, or lower Low on them.', less: 'Turn the bass or kick up, or raise Low on the bass.' },
+  mid: { name: 'middle', more: 'Lower Mid on the instruments that sit with your voice.', less: 'Bring your voice, guitars or keys up a little.' },
+  high: { name: 'highs', more: 'Lower High on the hats or the voice, or use the de-esser.', less: 'Raise High on your voice, or turn the hats up.' }
+}
+
+/** How the tone of a mix differs from another song, in words. */
+export function compareTone(mine: Balance, other: Balance): ToneGap[] {
+  return (['low', 'mid', 'high'] as const).map((band) => {
+    const gap = mine[band] - other[band]
+    const size = Math.round(Math.abs(gap))
+    const { name, more, less } = WORDS[band]
+    const text = size < 2 ? `Your ${name} match the reference.`
+      : `Your ${name} ${band === 'mid' ? 'is' : 'are'} ${size} dB ${gap > 0 ? 'stronger' : 'weaker'} than in the reference. ${gap > 0 ? more : less}`
+    return { band, gap, text: band === 'mid' ? text.replace('middle match ', 'middle matches ') : text }
+  })
+}

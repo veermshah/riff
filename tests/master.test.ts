@@ -6,7 +6,7 @@ import { tonalBalance } from '../src/shared/dsp/balance'
 import { truePeak } from '../src/shared/dsp/truePeak'
 import { random } from '../src/shared/codecs/pcm'
 import { measureLoudness } from '../src/shared/loudness'
-import { DEFAULT_MASTER, explainMaster, explainMix, masterMix } from '../src/shared/master'
+import { DEFAULT_MASTER, explainMaster, explainMix, MARGIN, masterMix } from '../src/shared/master'
 
 const SR = 44100
 const db = (v: number) => 20 * Math.log10(v)
@@ -76,7 +76,7 @@ describe('masterMix', () => {
     const polisher = new Polisher(SR)
     polisher.set(r.polish, true)
     const limiter = new Limiter(SR)
-    limiter.set(DEFAULT_MASTER.ceiling - 0.2)
+    limiter.set(DEFAULT_MASTER.ceiling - MARGIN)
     chunks(live, 128, (p) => { polisher.process(p); limiter.process(p) })
     for (let i = 1000; i < SR * 5; i += 101) expect(live[0][i + limiter.delay]).toBeCloseTo(file[0][i], 4)
   })
