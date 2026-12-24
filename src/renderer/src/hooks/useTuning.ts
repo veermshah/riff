@@ -96,6 +96,8 @@ export function useTuning({ project, latest, edit, takes, flash }: { project: Pr
           await remember(id, recipe)
         } catch (err) {
           lost.current.add(`${id} ${recipe}`)
+          // With none of its sound on this computer the track says so already, and nobody asked for tuning.
+          if (err instanceof LostRecording && !(await getAudio(id, 'out'))) continue
           flash(err instanceof LostRecording ? err.message : `This take could not be tuned (${err instanceof Error ? err.message : err}).`)
         }
       }

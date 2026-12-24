@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useState } from 'react'
 import { deleteTake, hearTake, layout, placesOf, slipTake, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
 import { STEPS_PER_BAR, VOICES } from '@shared/song'
 import { canLead } from '@shared/voiceLanes'
+import { useHomes } from '../hooks/useAccount'
 import type { Player } from '../hooks/usePlayer'
 import type { Edit } from '../hooks/useProject'
 import type { Takes } from '../hooks/useTakes'
@@ -50,7 +51,8 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
   const update = (patch: Partial<Lane>, record = true) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? { ...l, ...patch } : l)) }), record)
   const mapLane = (fn: (l: Lane) => Lane) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? fn(l) : l)) }))
   const take = lane.takes.find((t) => t.id === pickedTake) ?? lane.takes.find((t) => t.id === lane.clips[0]?.take) ?? lane.takes.at(-1)
-  const lost = lane.takes.some((t) => t.kind !== 'derived' && takes.missing.has(t.id))
+  const lost = lane.takes.filter((t) => t.kind !== 'derived' && takes.missing.has(t.id)).map((t) => t.id)
+  const homes = useHomes(lost)
 
   const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => {
     grid(g, project, px, h)
@@ -76,7 +78,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
         <span className="swatch" style={{ background: ink }} />
         <input className="track-name" value={lane.name} aria-label="Track name" onClick={(e) => e.stopPropagation()} onChange={(e) => update({ name: e.target.value }, false)} />
         <span className="badge">{vocals.work.take && lane.takes.some((t) => t.id === vocals.work.take) ? vocals.work.text : badge}</span>
-        {lost && <span className="badge warn" title="Recordings stay on the computer they were made on. Open the project file from that computer to bring them along.">Recording not on this computer</span>}
+        {lost.length > 0 && <span className="badge warn" title="Recordings stay on the computer they were made on. Open the project file from that computer to bring them along.">{homes.length ? `Recording is on ${homes.join(' and ')}` : 'Recording not on this computer'}</span>}
         <div className="track-buttons" onClick={(e) => e.stopPropagation()}>
           <button className={`toggle${lane.muted ? ' on' : ''}`} title="Mute" onClick={() => update({ muted: !lane.muted })}>M</button>
           <button className={`toggle solo${player.solo.has(lane.id) ? ' on' : ''}`} title="Solo" onClick={() => player.toggleSolo(lane.id)}>S</button>

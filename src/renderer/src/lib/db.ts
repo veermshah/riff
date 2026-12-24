@@ -7,6 +7,13 @@ export interface Store<T> {
   delete(key: string): Promise<boolean>
   keys(): Promise<string[]>
   all(): Promise<T[]>
+  /** Like `all`, but null when the storage can't be read, for when "nothing there" would be a dangerous answer. */
+  tryAll(): Promise<T[] | null>
+  /**
+   * Look and write in one go, with nothing able to get in between. Give back what
+   * to store, null to delete, or undefined to leave it. Resolves to whether that worked.
+   */
+  change(key: string, to: (now: T | null) => T | null | undefined): Promise<boolean>
 }
 
 const opened = new Map<string, Promise<IDBDatabase | null>>()
@@ -57,6 +64,16 @@ export function store<T>(db: { name: string; version: number; stores: string[] }
     put: async (key, value) => !!(await run('readwrite', (s) => s.put(value, key))),
     delete: async (key) => !!(await run('readwrite', (s) => s.delete(key))),
     keys: async () => ((await run('readonly', (s) => s.getAllKeys()))?.value ?? []).map(String),
-    all: async () => (await run<T[]>('readonly', (s) => s.getAll()))?.value ?? []
+    all: async () => (await run<T[]>('readonly', (s) => s.getAll()))?.value ?? [],
+    tryAll: async () => (await run<T[]>('readonly', (s) => s.getAll()))?.value ?? null,
+    change: async (key, to) => !!(await run('readwrite', (s) => {
+      const read = s.get(key) as IDBRequest<T | undefined>
+      read.onsuccess = () => {
+        const next = to(read.result ?? null)
+        if (next === null) s.delete(key)
+        else if (next !== undefined) s.put(next, key)
+      }
+      return read
+    }))
   }
 }

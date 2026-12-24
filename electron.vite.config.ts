@@ -13,6 +13,8 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
+    // On the desktop only the main process talks to the account's servers.
+    define: { 'import.meta.env.VITE_ACCOUNT_HOSTS': '""' },
     resolve: { alias: { '@shared': resolve('src/shared') } }
   }
 })
