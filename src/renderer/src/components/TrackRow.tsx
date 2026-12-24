@@ -1,13 +1,14 @@
 import type { Instrument, Note, Track } from '@shared/song'
 import { instrumentGroups, isDrumKit } from '@shared/instruments'
 import { colorFor } from '../lib/colors'
+import { usePlayStep, type Player } from '../hooks/usePlayer'
 import { CloseIcon, LockIcon, PlayIcon, UnlockIcon } from './Icons'
 import { PianoRoll } from './PianoRoll'
 
 interface Props {
   track: Track
   bars: number
-  playStep: number
+  player: Player
   selected: boolean
   soloed: boolean
   onSelect: () => void
@@ -21,7 +22,9 @@ interface Props {
 
 const GROUPS = instrumentGroups()
 
-export function TrackRow({ track, bars, playStep, selected, soloed, onSelect, onUpdate, onDelete, onSolo, onPreview, onAudition }: Props) {
+export function TrackRow({ track, bars, player, selected, soloed, onSelect, onUpdate, onDelete, onSolo, onPreview, onAudition }: Props) {
+  const playStep = usePlayStep(player.engine, player.sectionPosition)
+
   const pick = (instrument: Instrument) => {
     // Drum hits and pitched notes don't translate, so switching between them starts the part empty.
     const keep = isDrumKit(instrument) === isDrumKit(track.instrument)
@@ -70,7 +73,7 @@ export function TrackRow({ track, bars, playStep, selected, soloed, onSelect, on
         <div className="track-buttons" onClick={(e) => e.stopPropagation()}>
           <button
             className={`toggle lock${track.locked ? ' on' : ''}`}
-            title={track.locked ? 'Locked: Claude keeps this part exactly as is' : 'Lock so Claude never changes this part'}
+            title={track.locked ? 'Locked: the AI keeps this part exactly as is' : 'Lock so the AI never changes this part'}
             onClick={() => onUpdate({ locked: !track.locked })}
           >
             {track.locked ? <LockIcon /> : <UnlockIcon />}

@@ -7,30 +7,31 @@
 // 4. Re-pitch the audio with TD-PSOLA, which moves the pitch while keeping
 //    the timing and the vowel sound (formants) of the voice.
 
-import { STEPS_PER_BAR, pitchToMidi, type Note, type Song, type TuneSettings } from '../song'
+import { pitchToMidi, type Note, type Song, type TuneSettings } from '../song'
+import { flatten, guideFor, stepSeconds, type Clip, type GuideNote, type Project, type Take } from '../project'
 import { parseKey, type Scale } from '../theory'
 import { detectPitch, hzToMidi, type PitchTrack } from './pitch'
 
 export interface TuneContext {
   sampleRate: number
-  /** Song facts the target comes from. */
-  bpm: number
   key: string
-  bars: number
-  /** Loop step where the take starts. */
-  start: number
-  /** Notes of the Vocal track, if any (used when followMelody is on). */
-  melody: Note[]
+  /** The melody lined up with the take, if there is one (used when followMelody is on). */
+  guide: GuideNote[]
+  /** Seconds a singer may come in ahead of a note and still mean it. */
+  early: number
 }
+
+const MELODY_NAMES = /^(vocals?|vox|voice|lead vocal)$/i
+export const isMelodyPart = (t: { name: string }) => MELODY_NAMES.test(t.name.trim())
 
 /** The melody to follow: a track named "Vocal" (or "Vox"/"Voice"), if the song has one. */
 export function vocalMelody(song: Song): Note[] {
-  const t = song.tracks.find((t) => /^(vocals?|vox|voice|lead vocal)$/i.test(t.name.trim()))
+  const t = song.tracks.find(isMelodyPart)
   return t ? t.notes.filter((n) => pitchToMidi(n.pitch) !== null) : []
 }
 
-export function tuneContext(song: Song, start: number, sampleRate: number): TuneContext {
-  return { sampleRate, bpm: song.bpm, key: song.key, bars: song.bars, start, melody: vocalMelody(song) }
+export function tuneContext(p: Project, take: Take, clips: Clip[], sampleRate: number): TuneContext {
+  return { sampleRate, key: p.key, guide: guideFor(p, take, vocalMelody(flatten(p)), clips), early: stepSeconds(p.bpm) }
 }
 
 /** Nearest note of the scale to a (fractional) MIDI pitch. */
@@ -50,9 +51,7 @@ export function nearestInScale(m: number, scale: Scale): number {
 /** Per-frame target pitch (MIDI), or NaN where the frame is unvoiced. */
 export function targetCurve(track: PitchTrack, ctx: TuneContext, followMelody: boolean): Float32Array {
   const scale = parseKey(ctx.key)
-  const stepSec = 60 / ctx.bpm / 4
-  const loop = ctx.bars * STEPS_PER_BAR
-  const melody = followMelody ? ctx.melody.map((n) => ({ ...n, midi: pitchToMidi(n.pitch)! })) : []
+  const guide = followMelody ? ctx.guide : []
   const out = new Float32Array(track.f0.length).fill(NaN)
   let held: number | null = null
   for (let i = 0; i < track.f0.length; i++) {
@@ -60,12 +59,10 @@ export function targetCurve(track: PitchTrack, ctx: TuneContext, followMelody: b
     if (!hz) { held = null; continue }
     const m = hzToMidi(hz)
     let target: number | null = null
-    if (melody.length) {
-      const s = (((ctx.start + (track.offset + i * track.hop) / stepSec) % loop) + loop) % loop
-      // The note sounding now, or one starting within a 16th (singers come in early).
-      const note =
-        melody.find((n) => s >= n.start && s < n.start + n.length) ??
-        melody.find((n) => n.start - s > 0 && n.start - s <= 1)
+    if (guide.length) {
+      const t = track.offset + i * track.hop
+      // The note sounding now, or one about to start (singers come in early).
+      const note = guide.find((n) => t >= n.from && t < n.to) ?? guide.find((n) => n.from > t && n.from - t <= ctx.early)
       if (note) target = note.midi + 12 * Math.round((m - note.midi) / 12)
     }
     if (target === null) {

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { Settings } from '@shared/ipc'
 import { api, isDesktop } from '../lib/api'
+import { AccountSettings } from './AccountSettings'
+import { AiSettings } from './AiSettings'
 
 interface Props {
   settings: Settings
@@ -11,8 +13,8 @@ interface Props {
 }
 
 const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (default)' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (faster, cheaper)' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 (default)' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (half the price)' },
   { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 (most capable)' }
 ]
 
@@ -23,9 +25,7 @@ export function SettingsModal({ settings, setup, onClose, onSaved }: Props) {
 
   const save = async () => {
     setSaving(true)
-    let s = settings
-    if (key.trim()) s = await api.setApiKey(key)
-    if (model !== settings.model) s = await api.setModel(model)
+    const s = await api.updateSettings({ ...(key.trim() ? { apiKey: key } : {}), ...(model !== settings.model ? { model } : {}) })
     setSaving(false)
     onSaved(s)
   }
@@ -71,11 +71,13 @@ export function SettingsModal({ settings, setup, onClose, onSaved }: Props) {
             {!MODELS.some((m) => m.id === model) && <option value={model}>{model}</option>}
           </select>
         </label>)}
+        <AiSettings />
+        {!setup && <AccountSettings />}
         <div className="modal-actions">
           {settings.hasApiKey && !setup && (
             <button
               className="danger"
-              onClick={async () => onSaved(await api.setApiKey(''))}
+              onClick={async () => onSaved(await api.updateSettings({ apiKey: '' }))}
             >
               Remove saved key
             </button>

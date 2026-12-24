@@ -2,8 +2,8 @@
 // syllable each note sings and how it sounds (ARPAbet phonemes). Claude does
 // the alignment; a spelling-rule fallback keeps it working without a key.
 
-import { callStructured } from '../claude'
-import { pitchToMidi, type Note, type Song } from '../song'
+import { callJson, type AiContext } from '../claude'
+import { pitchToMidi, type Note } from '../song'
 import { guessSyllables, parsePhonemes, type Phoneme } from './phonemes'
 import type { SungNote } from './sing'
 
@@ -16,7 +16,7 @@ export interface Syllable {
 export interface AlignRequest {
   lyrics: string
   melody: Note[]
-  song: Song
+  song: { title: string; bpm: number; key: string }
 }
 
 export type AlignResult = { ok: true; syllables: Syllable[]; message: string } | { ok: false; error: string }
@@ -57,14 +57,7 @@ function describeMelody(melody: Note[]): string {
     .join('\n')
 }
 
-export async function alignLyrics(
-  apiKey: string,
-  model: string,
-  req: AlignRequest,
-  onProgress: (chars: number) => void,
-  signal?: AbortSignal,
-  opts: { browser?: boolean } = {}
-): Promise<AlignResult> {
+export async function alignLyrics(ai: AiContext, req: AlignRequest): Promise<AlignResult> {
   const melody = [...req.melody].sort((a, b) => a.start - b.start)
   const content = `Song: "${req.song.title}", ${req.song.bpm} bpm, ${req.song.key}. One step is a 16th note.
 
@@ -73,31 +66,21 @@ ${req.lyrics.trim()}
 
 Melody (${melody.length} notes):
 ${describeMelody(melody)}`
-  const res = await callStructured({
-    apiKey,
-    model,
+  const res = await callJson<{ message?: unknown; syllables?: unknown }>(ai, {
     system: SYSTEM,
     messages: [{ role: 'user', content }],
     schema: SCHEMA as unknown as Record<string, unknown>,
     effort: 'low',
-    onProgress,
-    signal,
-    browser: opts.browser,
     tooLongMessage: 'The melody was too long to prepare. Try a shorter Vocal part.'
   })
   if (!res.ok) return res
-  try {
-    const parsed = JSON.parse(res.text) as { message?: unknown; syllables?: unknown }
-    const list = Array.isArray(parsed.syllables) ? parsed.syllables : []
-    const syllables = list.map((s) => {
-      const r = (s ?? {}) as Record<string, unknown>
-      return { text: typeof r.text === 'string' ? r.text : '', phonemes: parsePhonemes(typeof r.phonemes === 'string' ? r.phonemes : '') }
-    })
-    if (!syllables.some((s) => s.phonemes.length)) return { ok: false, error: 'Claude did not return any syllables. Try again.' }
-    return { ok: true, syllables, message: typeof parsed.message === 'string' ? parsed.message : '' }
-  } catch {
-    return { ok: false, error: 'Claude returned something that is not valid JSON. Try again.' }
-  }
+  const list = Array.isArray(res.data.syllables) ? res.data.syllables : []
+  const syllables = list.map((s) => {
+    const r = (s ?? {}) as Record<string, unknown>
+    return { text: typeof r.text === 'string' ? r.text : '', phonemes: parsePhonemes(typeof r.phonemes === 'string' ? r.phonemes : '') }
+  })
+  if (!syllables.some((s) => s.phonemes.length)) return { ok: false, error: 'No syllables came back. Try again.' }
+  return { ok: true, syllables, message: typeof res.data.message === 'string' ? res.data.message : '' }
 }
 
 /** No Claude: spell the lyrics out with rules and give one syllable per note. */

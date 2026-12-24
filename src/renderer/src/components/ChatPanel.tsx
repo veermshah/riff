@@ -4,20 +4,22 @@ import type { ChatTurn } from '@shared/ipc'
 interface Props {
   turns: (ChatTurn & { error?: boolean })[]
   busy: boolean
-  progress: number
-  hasSong: boolean
-  onSend: (prompt: string) => void
+  /** What is being written, in words. */
+  progress: string
+  /** Whether requests are about the whole song or the selected section. */
+  scope: 'song' | 'section'
+  sectionName: string
+  isLoop: boolean
+  onScope: (s: 'song' | 'section') => void
+  onSend: (prompt: string, scope?: 'song' | 'section') => void
   onCancel: () => void
 }
 
-const TWEAKS = [
-  'Make the drums busier',
-  'Add a counter-melody',
-  'Make it darker',
-  'Double the length with a variation'
-]
+const SECTION_IDEAS = ['Make the drums busier', 'Add a counter-melody', 'Make it darker', 'Strip it back']
+const SONG_IDEAS = ['Make the last chorus bigger', 'Add a bridge', 'Shorten the intro', 'More space for my voice']
+const GROW = 'Turn this loop into a full song'
 
-export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: Props) {
+export function ChatPanel({ turns, busy, progress, scope, sectionName, isLoop, onScope, onSend, onCancel }: Props) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
 
@@ -34,19 +36,12 @@ export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: 
     setText('')
   }
 
-  // Before there's a song, the big prompt in the middle is the one place to start.
-  const showInput = hasSong || turns.length > 0
-
   return (
     <aside className="chat">
       <div className="chat-log">
         {turns.length === 0 && (
           <div className="chat-empty">
-            {hasSong ? (
-              <p>Tell Claude what to change, or tap an idea below. You can also click notes in and out by hand.</p>
-            ) : (
-              <p>Start your song in the middle. Then keep talking here to reshape it: “busier drums”, “add a counter-melody”, “make it darker”.</p>
-            )}
+            <p>Say what to change, or tap an idea below. You can also click notes in and out by hand.</p>
           </div>
         )}
         {turns.map((t, i) => (
@@ -56,47 +51,53 @@ export function ChatPanel({ turns, busy, progress, hasSong, onSend, onCancel }: 
         ))}
         {busy && (
           <div className="bubble assistant pending">
-            <span className="spinner" /> Composing{progress > 0 ? `, ${(progress / 1000).toFixed(1)}k chars` : '…'}
+            <span className="spinner" /> <span>{progress}</span>
             <button className="link" onClick={onCancel}>Cancel</button>
           </div>
         )}
         <div ref={end} />
       </div>
 
-      {showInput && (
-        <>
-          <div className="chips">
-            {TWEAKS.map((s) => (
-              <button key={s} className="chip" disabled={busy} onClick={() => send(s)}>
-                {s}
-              </button>
-            ))}
-          </div>
-          <form
-            className="chat-input"
-            onSubmit={(e) => {
+      <div className="chips">
+        {isLoop && <button className="chip" disabled={busy} onClick={() => onSend(GROW, 'song')}>{GROW}</button>}
+        {(scope === 'song' && !isLoop ? SONG_IDEAS : SECTION_IDEAS).slice(0, isLoop ? 3 : 4).map((s) => (
+          <button key={s} className="chip" disabled={busy} onClick={() => send(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      <form
+        className="chat-input"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send(text)
+        }}
+      >
+        <textarea
+          value={text}
+          placeholder={scope === 'song' ? 'What should change in the song?' : `What should change in the ${sectionName}?`}
+          aria-label="Ask for a change"
+          rows={3}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               send(text)
-            }}
-          >
-            <textarea
-              value={text}
-              placeholder="Tell Claude what to change…"
-              rows={3}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  send(text)
-                }
-              }}
-            />
-            <button className="primary" type="submit" disabled={busy || !text.trim()}>
-              Send
+            }
+          }}
+        />
+        <div className="chat-send">
+          <div className="seg small" role="group" aria-label="What to change">
+            <button type="button" className={scope === 'song' ? 'on' : ''} onClick={() => onScope('song')}>Whole song</button>
+            <button type="button" className={scope === 'section' ? 'on' : ''} onClick={() => onScope('section')} title={`Only the ${sectionName}`}>
+              <span className="clip-text">{sectionName}</span>
             </button>
-          </form>
-        </>
-      )}
+          </div>
+          <button className="primary" type="submit" disabled={busy || !text.trim()}>
+            Send
+          </button>
+        </div>
+      </form>
     </aside>
   )
 }

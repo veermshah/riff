@@ -22,3 +22,7 @@ export const UnlockIcon = icon(<><rect x="4" y="9" width="12" height="8.5" rx="1
 export const PencilIcon = icon(<path d="m3 17 1-4L13.5 3.5l3 3L7 16zM11.5 5.5l3 3" />)
 export const ReelIcon = icon(<><circle cx="10" cy="10" r="7.5" /><circle cx="10" cy="10" r="2.200" /><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3" /></>)
 export const SlidersIcon = icon(<path d="M4 6h5M13 6h3M4 14h2M10 14h6M11 4v4M8 12v4" />)
+export const LeftIcon = icon(<path d="m12.5 4-6 6 6 6" />)
+export const RightIcon = icon(<path d="m7.5 4 6 6-6 6" />)
+export const LoopIcon = icon(<path d="M4 9V8a3 3 0 0 1 3-3h9m-2.500-2.500L16 5l-2.500 2.500M16 11v1a3 3 0 0 1-3 3H4m2.500-2.500L4 15l2.500 2.500" />)
+export const SongsIcon = icon(<><path d="M7 15V4.500l9-1.500v10.500" /><circle cx="4.900" cy="15" r="2.200" /><circle cx="13.900" cy="13.500" r="2.200" /></>)

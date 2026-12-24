@@ -1,13 +1,13 @@
-import { callStructured } from './claude'
+import { callStructured, type AiContext } from './claude'
 import { DRUM_SOUNDS, INSTRUMENTS, STEPS_PER_BAR, midiToPitch, normalizeSong, type Song, type Track } from './song'
 import { instrumentGroups } from './instruments'
 import type { ComposeRequest, ComposeResult } from './ipc'
 
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+export const DEFAULT_MODEL = 'claude-opus-5-6'
 
 // JSON schema for structured output. Numeric ranges live in descriptions
 // because they're enforced afterwards by normalizeSong().
-const NOTE_SCHEMA = {
+export const NOTE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['pitch', 'start', 'length', 'velocity'],
@@ -16,7 +16,7 @@ const NOTE_SCHEMA = {
       type: 'string',
       description: `Pitch like "C4", "F#2", "Bb3". On drum kit tracks use one of: ${DRUM_SOUNDS.join(', ')}.`
     },
-    start: { type: 'integer', description: '16th-note step from the start of the loop (0-based).' },
+    start: { type: 'integer', description: '16th-note step from the start of the loop or section (0-based).' },
     length: { type: 'integer', description: 'Duration in 16th-note steps (>= 1).' },
     velocity: { type: 'number', description: 'Loudness 0.05 to 1.' }
   }
@@ -147,27 +147,19 @@ export function parseComposeOutput(text: string, previous: Song, lockedIds: stri
   return { ok: true, song: { ...next, lyrics: previous.lyrics, vocals }, message }
 }
 
-export async function compose(
-  apiKey: string,
-  model: string,
-  req: ComposeRequest,
-  onProgress: (chars: number) => void,
-  signal?: AbortSignal,
-  opts: { browser?: boolean } = {}
-): Promise<ComposeResult> {
-  const res = await callStructured({
-    apiKey,
-    model,
+/**
+ * Write or revise one loop. `context` describes the rest of the song when the
+ * loop is one of its sections.
+ */
+export async function compose(ai: AiContext, req: ComposeRequest, context = ''): Promise<ComposeResult> {
+  const res = await callStructured(ai, {
     system: SYSTEM_PROMPT,
     messages: [
       ...req.history.slice(-8).map((t) => ({ role: t.role, content: t.text })),
-      { role: 'user' as const, content: userContent(req) }
+      { role: 'user' as const, content: context ? `${context}\n\n${userContent(req)}` : userContent(req) }
     ],
     schema: SONG_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
-    onProgress,
-    signal,
-    browser: opts.browser,
-    tooLongMessage: 'The song was too long to finish. Ask for fewer bars or tracks.'
+    tooLongMessage: 'That was too long to finish. Ask for fewer bars or instruments.'
   })
   if (!res.ok) return res
   return parseComposeOutput(res.text, req.song, req.lockedTrackIds ?? [])

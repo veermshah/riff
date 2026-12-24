@@ -42,7 +42,7 @@ describe('pitch detection', () => {
 })
 
 describe('autotune', () => {
-  const ctx = (over: Partial<TuneContext> = {}): TuneContext => ({ sampleRate: SR, bpm: 120, key: 'C major', bars: 2, start: 0, melody: [], ...over })
+  const ctx = (over: Partial<TuneContext> = {}): TuneContext => ({ sampleRate: SR, key: 'C major', guide: [], early: 0.125, ...over })
 
   it('snaps to the nearest note of the key', () => {
     const scale = parseKey('C major')
@@ -61,8 +61,8 @@ describe('autotune', () => {
 
   it('follows the Vocal melody when there is one', () => {
     // Sing a steady E4 while the melody says G4 for the whole first bar.
-    const melody = [{ pitch: 'G4', start: 0, length: 16, velocity: 0.8 }]
-    const out = autotune(voiceLike(1.5, () => midiToHz(64)), ctx({ melody }), { on: true, strength: 1, speed: 0.02, followMelody: true })
+    const guide = [{ midi: 67, from: 0, to: 2 }]
+    const out = autotune(voiceLike(1.5, () => midiToHz(64)), ctx({ guide }), { on: true, strength: 1, speed: 0.02, followMelody: true })
     const { vals } = voicedMidi(out, 0.2, 0.6)
     expect(Math.abs(median(vals) - 67)).toBeLessThan(0.15)
   })

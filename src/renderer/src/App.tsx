@@ -1,696 +1,422 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import * as Tone from 'tone'
-import { DEFAULT_TUNE, emptySong, newId, normalizeSong, type Note, type Song, type Track, type TuneSettings, type VocalTake, type VoiceId } from '@shared/song'
-import { tuneContext, vocalMelody } from '@shared/vocals/tune'
-import { VOICE_PRESETS } from '@shared/vocals/sing'
-import { buildScore, guessAlignment, leadInStart, type Syllable } from '@shared/vocals/score'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
+import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
-import type { ChatTurn, Settings } from '@shared/ipc'
-import { Engine, renderSong, type VocalAudio } from './lib/engine'
-import { getAudio, getValue, pruneVocals, putAudio, putValue } from './lib/vocalStore'
-import { autotuneTake, singScore } from './lib/vocals'
-import { useHistory } from './lib/useHistory'
-import { loadAutosave, writeAutosave } from './lib/autosave'
-import { demoSong } from './lib/demo'
-import { encodeWav } from './lib/wav'
-import { ChatPanel } from './components/ChatPanel'
-import { TrackRow } from './components/TrackRow'
-import { SettingsModal } from './components/SettingsModal'
-import { KeyboardPanel } from './components/KeyboardPanel'
-import { LyricsPanel } from './components/LyricsPanel'
-import { StartScreen } from './components/StartScreen'
-import { VocalPanel } from './components/VocalPanel'
-import { VocalRow } from './components/VocalRow'
-import { SongSettings } from './components/SongSettings'
-import { Popover } from './components/Popover'
-import { Cassette } from './components/Cassette'
-import { KeycapIcon, MicIcon, PlayIcon, RedoIcon, SlidersIcon, StopIcon, UndoIcon } from './components/Icons'
+import type { FileKind, Settings } from '@shared/ipc'
 import { api } from './lib/api'
+import { audioSeconds, fromBuffer } from './lib/audio'
+import { putAudio } from './lib/audioStore'
+import { demoProject } from './lib/demo'
+import { encodeAudio, FORMATS } from './lib/encode'
+import { blankRecord, saveSong, type SongRecord } from './lib/library'
+import { renderMaster } from './lib/master'
+import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
+import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
+import { progressText, useComposer } from './hooks/useComposer'
+import { StudioContext, type Studio, type Tab } from './hooks/studio'
+import { useKeys } from './hooks/useKeys'
+import { usePlayer } from './hooks/usePlayer'
+import { useProject } from './hooks/useProject'
+import { useRecorder } from './hooks/useRecorder'
+import { useTakes } from './hooks/useTakes'
+import { useVocals } from './hooks/useVocals'
+import { ArrangeTab, newPart } from './components/ArrangeTab'
+import { AudioSetup } from './components/AudioSetup'
+import { Cassette } from './components/Cassette'
+import { ChatPanel } from './components/ChatPanel'
+import { KeycapIcon, LoopIcon, PlayIcon, RedoIcon, SlidersIcon, SongsIcon, StopIcon, UndoIcon } from './components/Icons'
+import { isTextEntry, KeyboardPanel } from './components/KeyboardPanel'
+import { LibraryModal } from './components/LibraryModal'
+import { LyricsPanel } from './components/LyricsPanel'
+import { MixTab } from './components/MixTab'
+import { NotebookPanel } from './components/NotebookPanel'
+import { Popover } from './components/Popover'
+import { RecordTab } from './components/RecordTab'
+import { ReleaseTab } from './components/ReleaseTab'
+import { SettingsModal } from './components/SettingsModal'
+import { SongSettings } from './components/SongSettings'
+import { StartScreen } from './components/StartScreen'
 
-type Turn = ChatTurn & { error?: boolean }
+const TABS: [Tab, string][] = [['write', 'Write'], ['arrange', 'Arrange'], ['record', 'Record'], ['mix', 'Mix'], ['release', 'Release']]
+const AUDIO_FILE: FileKind = { label: 'Audio', ext: ['wav', 'mp3', 'flac', 'm4a', 'ogg', 'aac', 'webm'] }
+const MIDI_FILE: FileKind = { label: 'MIDI', ext: ['mid'] }
 
-export default function App() {
-  const [restored] = useState(loadAutosave)
-  const history = useHistory<Song>(restored?.song ?? emptySong())
-  const song = history.present
-  const [turns, setTurns] = useState<Turn[]>(restored?.turns ?? [])
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [settings, setSettings] = useState<Settings>({ hasApiKey: true, model: '' })
-  // 'setup' is the first-run key step, opened when you try to create without a key.
-  const [showSettings, setShowSettings] = useState<false | 'settings' | 'setup'>(false)
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
-  const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [playing, setPlaying] = useState(false)
-  const [playStep, setPlayStep] = useState(-1)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [solo, setSolo] = useState<string | null>(null)
+interface Props {
+  record: SongRecord
+  hasLibrary: boolean
+  onOpen: (r: SongRecord) => void
+}
+
+export default function App({ record, hasLibrary, onOpen }: Props) {
+  const { project, latest, edit, history, turns, setTurns, saved } = useProject(record)
+  const audio = useAudioPrefs()
+  const player = usePlayer(project, audio.prefs)
+  useOutput(audio.prefs, audio.devices, player.engine)
+  const takes = useTakes(project, player.engine)
+
   const [status, setStatus] = useState('')
-  const [showKeys, setShowKeys] = useState(false)
-  const [tab, setTab] = useState<'arrange' | 'lyrics'>('arrange')
-  const [recording, setRecording] = useState(false)
-  const [showVocals, setShowVocals] = useState(false)
-  const [vocalAudio, setVocalAudio] = useState<Record<string, VocalAudio>>({})
-  /** What the vocal engine is doing right now ('' when idle), and for which take. */
-  const [vocalWork, setVocalWork] = useState<{ text: string; takeId?: string }>({ text: '' })
-  const pendingSing = useRef<VoiceId | null>(null)
-  const vocalJob = useRef(0)
-  const engine = useRef<Engine | null>(null)
-  const songRef = useRef(song)
-  songRef.current = song
-
-  // Engine lifecycle
-  useEffect(() => {
-    const e = new Engine()
-    e.onStep = setPlayStep
-    engine.current = e
-    // Start audio on the first click or key press anywhere, so it is already
-    // running by the time the first note is played.
-    const unlock = () => e.unlock()
-    window.addEventListener('pointerdown', unlock, true)
-    window.addEventListener('keydown', unlock, true)
-    return () => {
-      window.removeEventListener('pointerdown', unlock, true)
-      window.removeEventListener('keydown', unlock, true)
-      e.dispose()
-    }
-  }, [])
-
-  // Vocal audio is kept in IndexedDB; load what the restored song needs.
-  useEffect(() => {
-    const ids = song.vocals.map((v) => v.id)
-    void Promise.all(ids.map(async (id) => [id, await getAudio(`${id}:out`)] as const)).then((loaded) => {
-      const found: Record<string, VocalAudio> = {}
-      for (const [id, audio] of loaded) if (audio) found[id] = audio
-      for (const [id, audio] of Object.entries(found)) engine.current?.setVocalAudio(id, audio)
-      setVocalAudio((prev) => ({ ...found, ...prev }))
-      void pruneVocals(ids)
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    engine.current?.setSong(song)
-  }, [song])
-
-  useEffect(() => {
-    engine.current?.setSolo(solo)
-  }, [solo])
-
-  useEffect(() => {
-    api.getSettings().then(setSettings)
-    return api.onComposeProgress(setProgress)
-  }, [])
-
-  // Autosave: the song and the conversation survive a refresh or restart.
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      if (writeAutosave({ song, turns: turns.filter((t) => !t.error).map(({ role, text }) => ({ role, text })) })) setSavedAt(Date.now())
-    }, 400)
-    return () => window.clearTimeout(id)
-  }, [song, turns])
-
-  const flash = (msg: string) => {
+  const flash = useCallback((msg: string) => {
     setStatus(msg)
-    window.setTimeout(() => setStatus((s) => (s === msg ? '' : s)), 3000)
+    window.setTimeout(() => setStatus((s) => (s === msg ? '' : s)), 3000 + msg.length * 30)
+  }, [])
+
+  const [settings, setSettings] = useState<Settings>({ hasApiKey: true, model: '' })
+  useEffect(() => void api.getSettings().then(setSettings), [])
+  /** 'setup' is the first-run step, opened when you ask for something that needs an AI. */
+  const [settingsOpen, setSettingsOpen] = useState<false | 'settings' | 'setup'>(false)
+  const retry = useRef<(() => void) | null>(null)
+
+  const [tab, setTab] = useState<Tab>('arrange')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [scope, setScope] = useState<'song' | 'section'>('song')
+  const [showKeys, setShowKeys] = useState(false)
+  const [keysRecording, setKeysRecording] = useState(false)
+  const [showLibrary, setShowLibrary] = useState(false)
+  const [showAudio, setShowAudio] = useState(false)
+  const [working, setWorking] = useState('')
+
+  const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
+  const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh })
+  const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
+
+  const composer = useComposer({
+    latest, edit, turns, setTurns, settings,
+    onNeedSetup: (again) => {
+      retry.current = again
+      setSettingsOpen('setup')
+    },
+    onDone: (p) => {
+      if (!p.parts.some((t) => t.id === selected)) setSelected(p.parts[0]?.id ?? null)
+      if (p.slots.length > 1 && player.looping && player.placed.length === 1) player.setLooping(false)
+      // Give the new song a moment to reach the engine.
+      setTimeout(() => { if (!player.engine?.playing) void player.play() }, 50)
+    }
+  })
+
+  const { section } = player
+  const loop = useMemo(() => loopOf(project, section.id), [project, section.id])
+  const isLoop = project.slots.length === 1
+  // Before there is a song or a conversation, the start screen has the page to itself.
+  const started = !isBlank(project) || turns.length > 0
+  const empty = !project.parts.length && !project.lanes.length
+
+  const ask = (prompt: string, which = scope) => {
+    if (tab === 'write') setTab('arrange')
+    void composer.send(prompt, which === 'section' ? { section: section.id } : {})
   }
 
-  const togglePlay = useCallback(async () => {
-    const e = engine.current
-    if (!e) return
-    if (e.playing) {
-      e.stop()
-      setPlaying(false)
-      setRecording(false)
-    } else {
-      await e.play()
-      setPlaying(true)
-    }
-  }, [])
+  const stopAll = () => {
+    if (recorder.busy) recorder.stop()
+    else player.toggle()
+    setKeysRecording(false)
+  }
 
   // Keyboard shortcuts
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest('input, textarea, select')
-      if (e.key === 'Escape' && typing) {
-        ;(e.target as HTMLElement).blur()
-      } else if (e.code === 'Backquote' && !typing) {
-        e.preventDefault()
-        setShowKeys((v) => !v)
-      } else if (e.code === 'Space' && !typing) {
-        e.preventDefault()
-        togglePlay()
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) {
-        e.preventDefault()
-        if (e.shiftKey) history.redo()
-        else history.undo()
-      }
+  const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {})
+  shortcuts.current = (e) => {
+    const typing = isTextEntry(e.target as Element) || (e.target as Element).tagName === 'SELECT'
+    if (e.key === 'Escape' && typing) (e.target as HTMLElement).blur()
+    if (typing || showAudio || showLibrary || settingsOpen) return
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey
+    if (e.code === 'Backquote' && plain) {
+      e.preventDefault()
+      toggleKeys()
+    } else if (e.code === 'Space') {
+      e.preventDefault()
+      stopAll()
+    } else if (e.code === 'KeyR' && plain && tab === 'record' && !e.repeat) {
+      e.preventDefault()
+      document.querySelector<HTMLButtonElement>('.rec.big')?.click()
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !recorder.busy) {
+      e.preventDefault()
+      if (e.shiftKey) history.redo()
+      else history.undo()
     }
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcuts.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [togglePlay, history])
+  }, [])
 
-  const updateSong = (patch: Partial<Song>, record = true) => {
-    const next = normalizeSong({ ...song, ...patch })
-    if (record) history.set(next)
-    else history.replace(next)
+  const toggleKeys = () => {
+    setShowKeys((v) => !v || tab !== 'arrange')
+    setKeysRecording(false)
+    setTab('arrange')
   }
 
-  const updateTrack = (id: string, patch: Partial<Track>, record = true) => {
-    const tracks = song.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t))
-    if (record) history.set({ ...song, tracks })
-    else history.replace({ ...song, tracks })
-  }
-
-  const addTrack = () => {
-    const t: Track = { id: newId(), name: `Track ${song.tracks.length + 1}`, instrument: 'keys', volume: 0.8, muted: false, locked: false, notes: [] }
-    history.set({ ...song, tracks: [...song.tracks, t] })
-    setSelected(t.id)
-  }
-
-  const deleteTrack = (id: string) => {
-    history.set({ ...song, tracks: song.tracks.filter((t) => t.id !== id) })
-    if (solo === id) setSolo(null)
-  }
-
-  // While the keyboard is open it always needs a track to play into: keep the
-  // last one if the selection is cleared, otherwise make one.
-  const lastKeyTarget = useRef<string | null>(null)
-  useEffect(() => {
-    if (!showKeys) {
-      setRecording(false)
-      return
-    }
-    if (selected && song.tracks.some((t) => t.id === selected)) {
-      lastKeyTarget.current = selected
-      return
-    }
-    if (lastKeyTarget.current && song.tracks.some((t) => t.id === lastKeyTarget.current)) {
-      setSelected(lastKeyTarget.current)
-      return
-    }
-    const t: Track = { id: newId(), name: 'My Part', instrument: 'keys', volume: 0.8, muted: false, locked: true, notes: [] }
-    history.set({ ...song, tracks: [t, ...song.tracks] })
-    setSelected(t.id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showKeys, selected])
-
-  const keyTarget = song.tracks.find((t) => t.id === selected) ?? null
-
-  const toggleRecord = async () => {
-    if (recording) return setRecording(false)
-    if (!engine.current?.playing) {
-      await engine.current?.play()
-      setPlaying(true)
-    }
-    setRecording(true)
-  }
-
-  const recordNotes = (trackId: string, notes: Note[]) => {
-    history.set((prev) =>
-      normalizeSong({
-        ...prev,
-        tracks: prev.tracks.map((t) =>
-          t.id === trackId ? { ...t, locked: true, notes: [...t.notes.filter((n) => !notes.some((m) => m.pitch === n.pitch && m.start === n.start)), ...notes] } : t
-        )
-      })
-    )
+  const toggleKeysRecording = async () => {
+    if (keysRecording) return setKeysRecording(false)
+    player.setLooping(true)
+    if (!player.playing) await player.play({ loop: player.loopRange })
+    setKeysRecording(true)
   }
 
   const buildBand = () => {
-    if (!keyTarget) return
-    setRecording(false)
-    const others = song.tracks.filter((t) => t.id !== keyTarget.id && t.notes.length)
-    send(
-      others.length
-        ? `Rework the other parts so they fit my played part "${keyTarget.name}" closely. Keep my part exactly as played.`
-        : `I played "${keyTarget.name}" myself. Build a full band around it: drums, a bassline that follows my harmony, and one or two more parts that complement it. Keep my part exactly as played, and pick a tempo-appropriate groove for ${song.bpm} bpm.`
-    )
+    if (!keys.target) return
+    setKeysRecording(false)
+    const { name } = keys.target
+    const others = keys.loop.tracks.some((t) => t.id !== keys.target!.id && t.notes.length)
+    ask(others
+      ? `Rework the other parts so they fit my played part "${name}" closely. Keep my part exactly as played.`
+      : `I played "${name}" myself. Build a full band around it: drums, a bassline that follows my harmony, and one or two more parts that complement it. Keep my part exactly as played, and pick a tempo-appropriate groove for ${project.bpm} bpm.`, 'section')
   }
 
-  const singIt = () => {
-    setTab('arrange')
-    const hasVocal = song.tracks.some((t) => t.name.toLowerCase() === 'vocal')
-    send(
-      `${hasVocal ? 'Rewrite' : 'Add'} a "Vocal" track: a singable melody for the chorus of my lyrics (or the first section if there's no chorus), one note per syllable. Keep the other parts as they are, just repeat them if the loop needs to get longer.`
-    )
-  }
+  const writeMelody = () => void composer.send('Write a singable vocal melody for my lyrics, one note per syllable.', { task: 'melody' })
 
-  const send = async (prompt: string, keyJustAdded = false) => {
-    if (!settings.hasApiKey && !keyJustAdded) {
-      // Ask for the key at the moment it's needed, then carry on with this prompt.
-      setPendingPrompt(prompt)
-      setShowSettings('setup')
-      return
-    }
-    setTab('arrange')
-    const priorTurns = turns.filter((t) => !t.error)
-    setTurns((t) => [...t, { role: 'user', text: prompt }])
-    setBusy(true)
-    setProgress(0)
-    const res = await api.compose({
-      prompt,
-      song,
-      history: priorTurns.map(({ role, text }) => ({ role, text })),
-      lockedTrackIds: song.tracks.filter((t) => t.locked).map((t) => t.id)
-    })
-    setBusy(false)
-    if (res.ok) {
-      history.set(res.song)
-      setTurns((t) => [...t, { role: 'assistant', text: res.message }])
-      if (!selected || !res.song.tracks.some((t) => t.id === selected)) setSelected(res.song.tracks[0]?.id ?? null)
-      if (!engine.current?.playing) {
-        await engine.current?.play()
-        setPlaying(true)
-      }
-    } else {
-      setTurns((t) => [...t, { role: 'assistant', text: res.error, error: true }])
-    }
-  }
+  // -- Files --------------------------------------------------------------------
 
-  const writeMelodyAndSing = (voice: VoiceId) => {
-    pendingSing.current = voice
-    singIt()
-  }
-
-  const save = async () => {
-    const path = await api.saveProject(song)
-    if (path) flash(`Saved ${path}`)
-  }
-
-  const open = async () => {
-    const s = await api.openProject()
-    if (s) {
-      history.set(s)
-      setSelected(s.tracks[0]?.id ?? null)
-      flash(`Opened “${s.title}”`)
-    }
-  }
-
-  const exportMidi = async () => {
-    const path = await api.exportMidi(songToMidi(song, 4), song.title)
-    if (path) flash(`Exported ${path}`)
-  }
-
-  const exportAudio = async () => {
-    if (exporting) return
-    setExporting(true)
+  const work = async (label: string, job: () => Promise<string | null | void>) => {
+    if (working) return
+    setWorking(label)
     try {
-      const { channels, sampleRate } = await renderSong(song, 4, vocalAudio)
-      const path = await api.exportAudio(encodeWav(channels, sampleRate), song.title)
-      if (path) flash(`Exported ${path}`)
+      const done = await job()
+      if (done) flash(done)
     } catch (err) {
       console.error(err)
-      const why = err instanceof Error && err.message ? ` (${err.message.slice(0, 120)})` : ''
-      flash(`Could not render audio${why}. Try Download MIDI instead.`)
+      flash(err instanceof Error && err.message ? err.message.slice(0, 200) : 'Something went wrong. Try again.')
     } finally {
-      setExporting(false)
+      setWorking('')
     }
   }
 
-  const startPlaying = async () => {
-    if (!engine.current?.playing) {
-      await engine.current?.play()
-      setPlaying(true)
-    }
-  }
+  const exportAudio = () => work('Rendering your song to audio…', async () => {
+    const { audio: mix } = await renderMaster(latest.current, takes.buffers)
+    const path = await api.saveFile(await encodeAudio(mix, 'wav16'), project.title, FORMATS.wav16)
+    return path && `Saved ${path}`
+  })
 
-  const loadDemo = async () => {
-    const s = demoSong()
-    history.set(s)
-    setTurns([])
-    setSelected(s.tracks[0]?.id ?? null)
-    setTab('arrange')
-    engine.current?.setSong(s)
-    await startPlaying()
-  }
+  const exportMidi = () => work('Writing MIDI…', async () => {
+    const path = await api.saveFile(songToMidi(flatten(latest.current), 1), project.title, MIDI_FILE)
+    return path && `Saved ${path}`
+  })
 
-  const newSong = () => {
-    engine.current?.stop()
-    setPlaying(false)
-    setRecording(false)
-    setShowKeys(false)
-    setShowVocals(false)
-    history.set(emptySong())
-    setTurns([])
-    setSelected(null)
-    setSolo(null)
-    setTab('arrange')
-    flash('New song. Undo (Ctrl+Z) brings the last one back.')
-  }
+  const saveFile = () => work('Packing your song…', async () => {
+    const path = await api.saveFile(await packProject(latest.current), project.title, PROJECT_FILE)
+    return path && `Saved ${path}`
+  })
 
-  const position = useCallback(() => engine.current?.position() ?? -1, [])
-  // Before there is a song or a conversation, the start screen has the page to itself.
-  const started = song.tracks.length > 0 || turns.length > 0
+  const openFile = () => work('Opening…', async () => {
+    const file = await api.openFile(PROJECT_FILE)
+    if (!file) return
+    const opened = blankRecord(await unpackProject(file.bytes))
+    await saveSong(opened)
+    onOpen(opened)
+  })
 
-  const preview = (trackId: string, note: Note) => engine.current?.preview(trackId, note)
-
-  // ---------------------------------------------------------------------------
-  // Vocals
-  // ---------------------------------------------------------------------------
-
-  const setTakeAudio = (id: string, audio: VocalAudio) => {
-    engine.current?.setVocalAudio(id, audio)
-    setVocalAudio((prev) => ({ ...prev, [id]: audio }))
-    void putAudio(`${id}:out`, audio)
-  }
-
-  /** Add a take and mute the synth guide melody so the voice is what you hear. */
-  const addTake = (take: VocalTake) => {
-    let mutedGuide = false
-    history.set((prev) => {
-      const guide = prev.tracks.find((t) => vocalMelody({ ...prev, tracks: [t] }).length && !t.muted)
-      mutedGuide = !!guide
-      return {
-        ...prev,
-        tracks: prev.tracks.map((t) => (t === guide ? { ...t, muted: true } : t)),
-        vocals: [...prev.vocals.filter((v) => v.id !== take.id), take]
-      }
+  const importAudio = () => work('Reading the audio…', async () => {
+    const file = await api.openFile(AUDIO_FILE)
+    if (!file) return
+    const sr = player.engine?.sampleRate ?? 44100
+    const decoded = await new OfflineAudioContext(2, 1, sr).decodeAudioData(new Uint8Array(file.bytes).buffer).catch(() => {
+      throw new Error("That file isn't audio Riff can read. Try WAV, MP3 or FLAC.")
     })
-    setSelected(take.id)
-    if (mutedGuide) flash('Muted the synth Vocal guide so you hear the voice. Unmute it on its track any time.')
+    const stored = fromBuffer(decoded)
+    const take: Take = { id: newTakeId(), name: file.name.replace(/\.\w+$/, '').slice(0, 60), kind: 'imported', start: player.cursor, duration: audioSeconds(stored), tune: { ...DEFAULT_TUNE, on: false } }
+    await putAudio(take.id, 'raw', stored)
+    await takes.setTake(take.id, stored)
+    const lane = { ...newLane(take.name.slice(0, 40), 'music'), takes: [take], clips: [{ id: `c${take.id}`, take: take.id, start: take.start, offset: 0, length: take.duration }] }
+    edit((p) => ({ ...p, lanes: [...p.lanes, lane] }))
+    setSelected(lane.id)
+  })
+
+  const loadDemo = () => {
+    const p = demoProject()
+    // Undo brings the blank page back; the song itself is a new one in the library.
+    history.set({ ...p, id: project.id })
+    setTurns([])
+    setSelected(p.parts[0]?.id ?? null)
+    setTab('arrange')
+    setTimeout(() => void player.play(), 50)
   }
 
-  const updateTake = (id: string, patch: Partial<VocalTake>, record = true) => {
-    const vocals = song.vocals.map((v) => (v.id === id ? { ...v, ...patch } : v))
-    if (record) history.set({ ...song, vocals })
-    else history.replace({ ...song, vocals })
+  const startBlank = () => {
+    const { notes: _none, ...part } = newPart('Track 1')
+    edit((p) => ({ ...p, parts: [part] }))
+    setSelected(part.id)
   }
 
-  const deleteTake = (id: string) => {
-    history.set({ ...song, vocals: song.vocals.filter((v) => v.id !== id) })
-    if (solo === id) setSolo(null)
+  const studio: Studio = {
+    project, latest, edit, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    withAi: (run) => {
+      if (settings.hasApiKey) return run()
+      retry.current = run
+      setSettingsOpen('setup')
+    },
+    openSettings: () => setSettingsOpen('settings')
   }
-
-  const onTake = async (samples: Float32Array, sampleRate: number) => {
-    const s = songRef.current
-    const id = `v${newId().slice(1)}`
-    const n = s.vocals.filter((v) => v.kind === 'recorded').length + 1
-    void putAudio(`${id}:raw`, { sampleRate, data: samples })
-    const out = await autotuneTake(samples, tuneContext(s, 0, sampleRate), DEFAULT_TUNE)
-    setTakeAudio(id, { sampleRate, data: out })
-    addTake({
-      id,
-      name: `Take ${n}`,
-      kind: 'recorded',
-      start: 0,
-      duration: samples.length / sampleRate,
-      volume: 0.9,
-      muted: false,
-      tune: DEFAULT_TUNE
-    })
-  }
-
-  // Retuning waits for the sliders to settle, then re-processes the original recording.
-  const retuneTimer = useRef<Record<string, number>>({})
-  const retune = (take: VocalTake, tune: TuneSettings) => {
-    updateTake(take.id, { tune })
-    window.clearTimeout(retuneTimer.current[take.id])
-    retuneTimer.current[take.id] = window.setTimeout(async () => {
-      const raw = await getAudio(`${take.id}:raw`)
-      if (!raw) return flash('The original recording is not in this browser, so it cannot be retuned.')
-      setVocalWork({ text: 'Retuning…', takeId: take.id })
-      try {
-        const latest = songRef.current.vocals.find((v) => v.id === take.id) ?? take
-        const out = await autotuneTake(raw.data, tuneContext(songRef.current, latest.start, raw.sampleRate), tune)
-        setTakeAudio(take.id, { sampleRate: raw.sampleRate, data: out })
-      } finally {
-        setVocalWork({ text: '' })
-      }
-    }, 350)
-  }
-
-  /** Sing stored syllables (or freshly fitted ones) on the current Vocal melody. */
-  const singTake = async (voice: VoiceId, syllables: Syllable[], existing?: VocalTake) => {
-    const s = songRef.current
-    const melody = vocalMelody(s)
-    const from = leadInStart(melody)
-    const notes = buildScore(melody, syllables, s.bpm, from)
-    if (!notes.length) throw new Error('There was nothing to sing. Check the lyrics and the Vocal track.')
-    const sampleRate = Tone.getContext().sampleRate
-    const data = await singScore(notes, sampleRate, voice)
-    const id = existing?.id ?? `v${newId().slice(1)}`
-    void putValue(`${id}:score`, syllables)
-    setTakeAudio(id, { sampleRate, data })
-    const name = existing?.name ?? `${VOICE_PRESETS[voice].label.split(' (')[0]} sings`
-    const take: VocalTake = { ...(existing ?? { volume: 0.9, muted: false, tune: { ...DEFAULT_TUNE, on: false } }), id, name, kind: 'generated', start: from, duration: data.length / sampleRate, voice }
-    if (existing) {
-      history.set((prev) => ({ ...prev, vocals: prev.vocals.map((v) => (v.id === id ? take : v)) }))
-    } else addTake(take)
-  }
-
-  const generateVocals = async (voice: VoiceId) => {
-    const s = songRef.current
-    const melody = vocalMelody(s)
-    if (!melody.length || !s.lyrics.trim()) return
-    const job = ++vocalJob.current
-    setVocalWork({ text: 'Fitting your lyrics to the melody…' })
-    let syllables: Syllable[]
-    let note = ''
-    if (settings.hasApiKey) {
-      const res = await api.alignLyrics({ lyrics: s.lyrics, melody, song: s })
-      if (job !== vocalJob.current) return
-      if (res.ok) {
-        syllables = res.syllables
-        note = res.message
-      } else {
-        if (res.error === 'Cancelled.') return setVocalWork({ text: '' })
-        syllables = guessAlignment(s.lyrics, melody)
-        note = `Claude couldn't fit the words (${res.error}), so this is a rough guess at them.`
-      }
-    } else {
-      syllables = guessAlignment(s.lyrics, melody)
-      note = 'Sung with a rough guess at the words. Add your API key so Claude can fit them properly.'
-    }
-    setVocalWork({ text: 'Singing…' })
-    try {
-      await singTake(voice, syllables)
-      if (note) flash(note)
-      await startPlaying()
-    } catch (err) {
-      flash(err instanceof Error ? err.message : String(err))
-    } finally {
-      if (job === vocalJob.current) setVocalWork({ text: '' })
-    }
-  }
-
-  const revoice = async (take: VocalTake, voice: VoiceId) => {
-    const s = songRef.current
-    const syllables = (await getValue<Syllable[]>(`${take.id}:score`)) ?? guessAlignment(s.lyrics, vocalMelody(s))
-    setVocalWork({ text: 'Singing…', takeId: take.id })
-    try {
-      await singTake(voice, syllables, take)
-    } catch (err) {
-      flash(err instanceof Error ? err.message : String(err))
-    } finally {
-      setVocalWork({ text: '' })
-    }
-  }
-
-  const cancelVocals = () => {
-    vocalJob.current++
-    void api.cancelCompose()
-    setVocalWork({ text: '' })
-  }
-
-  // "Write a melody and sing it": once the composer has added the Vocal track, sing it.
-  useEffect(() => {
-    if (!pendingSing.current || busy) return
-    const voice = pendingSing.current
-    pendingSing.current = null
-    if (vocalMelody(song).length) void generateVocals(voice)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, song])
 
   return (
+    <StudioContext value={studio}>
     <div className="app">
       <header className="topbar">
         <div className="brand">Riff</div>
-        <button className={`play${playing ? ' on' : ''}`} onClick={togglePlay} title="Play / stop (Space)" disabled={!song.tracks.length && !showKeys}>
-          {playing ? <StopIcon /> : <PlayIcon />}
+        <button className={`play${player.playing ? ' on' : ''}`} onClick={stopAll} title="Play / stop (Space)" aria-label={player.playing ? 'Stop' : 'Play'} disabled={empty && !showKeys}>
+          {player.playing ? <StopIcon /> : <PlayIcon />}
         </button>
-        {song.tracks.length > 0 && savedAt && <span className="saved" title="Your song is saved in this browser automatically">Saved</span>}
-        <SongSettings song={song} onChange={updateSong} />
+        {started && (
+          <button className={`icon loop${player.looping ? ' on' : ''}`} aria-pressed={player.looping} onClick={() => player.setLooping(!player.looping)} title={player.looping ? `Playing the ${player.region ? 'selection' : section.name} round and round` : 'Playing the song through. Click to loop this section'}>
+            <LoopIcon />
+          </button>
+        )}
+        <SongSettings project={project} edit={edit} />
+        {started && saved && <span className="saved" title="Your song is saved on this computer automatically">Saved</span>}
         <span className="spacer" />
-        <button onClick={history.undo} disabled={!history.canUndo} className="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><UndoIcon /></button>
-        <button onClick={history.redo} disabled={!history.canRedo} className="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><RedoIcon /></button>
-        <button className={showKeys ? 'on' : ''} onClick={() => setShowKeys((v) => !v)} title="Play with your keyboard (`)"><KeycapIcon /> Keys</button>
-        <button className={showVocals ? 'on' : ''} onClick={() => setShowVocals((v) => !v)} title="Record or generate vocals"><MicIcon /> Vocals</button>
-        <button onClick={newSong} disabled={!song.tracks.length && !turns.length} title="Start a new song">New</button>
-        <Popover className={song.tracks.length ? 'primary' : ''} label={exporting ? 'Rendering…' : 'Export'} align="right" title="Download or save your song">
-          {(close) => (
-            <div className="menu">
-              <button disabled={!song.tracks.length || exporting} onClick={() => { close(); exportAudio() }}>
-                <strong>Download audio</strong><span>WAV, 4 loops, ready to share</span>
-              </button>
-              <button disabled={!song.tracks.length} onClick={() => { close(); exportMidi() }}>
-                <strong>Download MIDI</strong><span>Open the notes in GarageBand, Ableton, FL…</span>
-              </button>
-              <button disabled={!song.tracks.length} onClick={() => { close(); save() }}>
-                <strong>Save project file</strong><span>Keep a copy you can reopen in Riff</span>
-              </button>
-              <hr />
-              <button onClick={() => { close(); open() }}>
-                <strong>Open project file…</strong>
-              </button>
-            </div>
-          )}
+        <button onClick={history.undo} disabled={!history.canUndo || recorder.busy} className="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><UndoIcon /></button>
+        <button onClick={history.redo} disabled={!history.canRedo || recorder.busy} className="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><RedoIcon /></button>
+        <button className={showKeys && tab === 'arrange' ? 'on' : ''} onClick={toggleKeys} disabled={recorder.busy} title="Play with your keyboard (`)"><KeycapIcon /> Keys</button>
+        <button onClick={() => setShowLibrary(true)} disabled={recorder.busy} title="All your songs"><SongsIcon /> Songs</button>
+        <Popover className={empty ? '' : 'primary'} label={working ? 'Working…' : 'Export'} align="right" title="Download or save your song">
+          {(close) => {
+            const item = (title: string, text: string, run: () => void, off = empty) => (
+              <button disabled={off || !!working || recorder.busy} onClick={() => { close(); run() }}><strong>{title}</strong><span>{text}</span></button>
+            )
+            return (
+              <div className="menu">
+                {item('Download audio', 'The whole song as WAV', exportAudio)}
+                {item('Download MIDI', 'Open the notes in GarageBand, Ableton, FL…', exportMidi, !project.parts.length)}
+                {item('Save project file', 'A copy with your recordings, to reopen in Riff', saveFile)}
+                <hr />
+                {item('Open project file…', 'Adds it to your songs', openFile, false)}
+              </div>
+            )
+          }}
         </Popover>
-        <button className="icon" onClick={() => setShowSettings('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
+        <button className="icon" onClick={() => setSettingsOpen('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
 
       <div className="body">
         {started && (
-        <div className="side">
-        <Cassette song={song} playing={playing} position={position} onTitle={(title) => updateSong({ title }, false)} />
-        <ChatPanel
-          turns={turns}
-          busy={busy}
-          progress={progress}
-          hasSong={song.tracks.length > 0}
-          onSend={(p) => send(p)}
-          onCancel={() => api.cancelCompose()}
-        />
-        </div>
+          <div className="side">
+            <Cassette song={loop} playing={player.playing} position={player.sectionPosition} onTitle={(title) => edit((p) => ({ ...p, title }), false)} />
+            <ChatPanel
+              turns={turns}
+              busy={composer.busy}
+              progress={progressText(composer.progress)}
+              scope={scope}
+              sectionName={section.name}
+              isLoop={isLoop}
+              onScope={setScope}
+              onSend={ask}
+              onCancel={composer.cancel}
+            />
+          </div>
         )}
         <div className="main-col">
-        <nav className="tabs">
-          <button className={tab === 'arrange' ? 'on' : ''} onClick={() => setTab('arrange')}>Arrange</button>
-          <button className={tab === 'lyrics' ? 'on' : ''} onClick={() => setTab('lyrics')}>
-            Lyrics{song.lyrics.trim() ? ' •' : ''}
-          </button>
-        </nav>
-        {tab === 'lyrics' ? (
-          <LyricsPanel
-            song={song}
-            canCompose={settings.hasApiKey}
-            composing={busy}
-            onType={(lyrics) => history.replace({ ...song, lyrics })}
-            onAccept={(lyrics) => history.set({ ...song, lyrics })}
-            onSingIt={singIt}
-            onOpenVocals={() => {
-              setTab('arrange')
-              setShowVocals(true)
-            }}
-            onOpenSettings={() => setShowSettings('settings')}
-          />
-        ) : (<>
-        {showKeys && (
-          <KeyboardPanel
-            song={song}
-            target={keyTarget}
-            engine={engine.current}
-            playing={playing}
-            recording={recording}
-            busy={busy}
-            canCompose
-            onToggleRecord={toggleRecord}
-            onRecordNotes={recordNotes}
-            onClear={(id) => updateTrack(id, { notes: [] })}
-            onBuildBand={buildBand}
-            onClose={() => setShowKeys(false)}
-          />
-        )}
-        {showVocals && (
-          <VocalPanel
-            song={song}
-            engine={engine.current}
-            working={vocalWork.takeId ? '' : vocalWork.text}
-            canCompose={settings.hasApiKey}
-            composing={busy}
-            onStarted={() => setPlaying(true)}
-            onTake={onTake}
-            onGenerate={generateVocals}
-            onWriteMelody={writeMelodyAndSing}
-            onWriteLyrics={() => setTab('lyrics')}
-            onCancel={cancelVocals}
-            onClose={() => setShowVocals(false)}
-          />
-        )}
-        <div className={song.tracks.length ? 'sheet' : 'sheet blank'}>
-        <main className="arrange">
-          {song.tracks.length === 0 ? (
-            <StartScreen
-              busy={busy}
-              progress={progress}
-              error={turns.at(-1)?.error ? turns.at(-1)!.text : null}
-              onCreate={(p) => send(p)}
-              onCancel={() => api.cancelCompose()}
-              onPlayKeys={() => setShowKeys(true)}
-              onDemo={loadDemo}
-              onBlank={addTrack}
-              onOpen={open}
-            />
-          ) : (
-            <>
-              {song.tracks.map((t) => (
-                <TrackRow
-                  key={t.id}
-                  track={t}
-                  bars={song.bars}
-                  playStep={playStep}
-                  selected={selected === t.id}
-                  soloed={solo === t.id}
-                  onSelect={() => setSelected(selected === t.id ? null : t.id)}
-                  onUpdate={(patch, record) => updateTrack(t.id, patch, record)}
-                  onDelete={() => deleteTrack(t.id)}
-                  onSolo={() => setSolo(solo === t.id ? null : t.id)}
-                  onPreview={(n) => preview(t.id, n)}
-                  onAudition={(id) => void engine.current?.audition(id)}
-                />
-              ))}
-              {song.vocals.map((v) => (
-                <VocalRow
-                  key={v.id}
-                  take={v}
-                  audio={vocalAudio[v.id]}
-                  bars={song.bars}
-                  bpm={song.bpm}
-                  playStep={playStep}
-                  selected={selected === v.id}
-                  soloed={solo === v.id}
-                  hasMelody={vocalMelody(song).length > 0}
-                  busy={vocalWork.takeId === v.id}
-                  onSelect={() => setSelected(selected === v.id ? null : v.id)}
-                  onUpdate={(patch, record) => updateTake(v.id, patch, record)}
-                  onTune={(tune) => retune(v, tune)}
-                  onRevoice={(voice) => revoice(v, voice)}
-                  onDelete={() => deleteTake(v.id)}
-                  onSolo={() => setSolo(solo === v.id ? null : v.id)}
-                />
-              ))}
-              <button className="add-track" onClick={addTrack}>Add a track</button>
-            </>
+          {started && (
+            <nav className="tabs">
+              {TABS.map(([id, name]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} disabled={recorder.busy && tab !== id} onClick={() => setTab(id)}>{name}</button>)}
+            </nav>
           )}
-        </main>
-        </div>
-        </>)}
+          {!started || (tab === 'arrange' && empty && !showKeys) ? (
+            <div className="sheet blank">
+              <main className="arrange">
+                <StartScreen
+                  busy={composer.busy}
+                  progress={progressText(composer.progress)}
+                  error={turns.at(-1)?.error ? turns.at(-1)!.text : null}
+                  onCreate={(p, whole) => ask(p, whole ? 'song' : 'section')}
+                  onCancel={composer.cancel}
+                  onPlayKeys={toggleKeys}
+                  onDemo={loadDemo}
+                  onBlank={startBlank}
+                  onOpen={openFile}
+                  onLibrary={hasLibrary ? () => setShowLibrary(true) : null}
+                />
+              </main>
+            </div>
+          ) : tab === 'mix' ? <MixTab /> : tab === 'release' ? <ReleaseTab /> : tab === 'write' ? (
+            <>
+            <NotebookPanel />
+            <LyricsPanel
+              project={project}
+              canCompose={settings.hasApiKey}
+              composing={composer.busy}
+              onType={(lyrics) => edit((p) => ({ ...p, lyrics }), false)}
+              onAccept={(lyrics) => edit((p) => ({ ...p, lyrics }))}
+              onSingIt={writeMelody}
+              onOpenVocals={() => setTab('record')}
+              onOpenSettings={() => setSettingsOpen('settings')}
+            />
+            </>
+          ) : tab === 'arrange' ? (
+            <>
+              {showKeys && (
+                <KeyboardPanel
+                  song={keys.loop}
+                  target={keys.target}
+                  engine={player.engine}
+                  position={player.sectionPosition}
+                  playing={player.playing}
+                  recording={keysRecording}
+                  busy={composer.busy}
+                  canCompose
+                  onToggleRecord={toggleKeysRecording}
+                  onRecordNotes={keys.record}
+                  onClear={keys.clear}
+                  onBuildBand={buildBand}
+                  onClose={() => setShowKeys(false)}
+                />
+              )}
+              <ArrangeTab
+                project={project}
+                player={player}
+                edit={edit}
+                selected={selected}
+                onSelect={setSelected}
+                onWriteSection={composer.busy ? null : () => ask(`Write the ${section.name}, fitting the rest of the song.`, 'section')}
+              />
+            </>
+          ) : (
+            <RecordTab
+              project={project}
+              player={player}
+              edit={edit}
+              takes={takes}
+              vocals={vocals}
+              recorder={recorder}
+              audio={audio}
+              composing={composer.busy}
+              selected={selected}
+              onSelect={setSelected}
+              onSetup={() => setShowAudio(true)}
+              onImport={importAudio}
+              onWriteMelody={writeMelody}
+              onWriteLyrics={() => setTab('write')}
+            />
+          )}
         </div>
       </div>
 
-      {exporting ? (
-        <div className="status"><span className="spinner" /> Rendering your song to audio…</div>
-      ) : (
-        status && <div className="status">{status}</div>
+      {working ? <div className="status"><span className="spinner" /> {working}</div> : status && <div className="status" role="status">{status}</div>}
+      {showAudio && <AudioSetup audio={audio} recorder={recorder} onClose={() => setShowAudio(false)} />}
+      {showLibrary && (
+        <LibraryModal
+          openId={project.id}
+          onOpen={onOpen}
+          onNew={() => onOpen(blankRecord(emptyProject()))}
+          onOpenFile={() => { setShowLibrary(false); void openFile() }}
+          onClose={() => setShowLibrary(false)}
+        />
       )}
-      {showSettings && (
+      {settingsOpen && (
         <SettingsModal
           settings={settings}
-          setup={showSettings === 'setup'}
+          setup={settingsOpen === 'setup'}
           onClose={() => {
-            setShowSettings(false)
-            setPendingPrompt(null)
+            setSettingsOpen(false)
+            retry.current = null
           }}
           onSaved={(s) => {
             setSettings(s)
-            setShowSettings(false)
-            const p = pendingPrompt
-            setPendingPrompt(null)
-            if (p && s.hasApiKey) send(p, true)
+            setSettingsOpen(false)
+            const again = retry.current
+            retry.current = null
+            if (s.hasApiKey) again?.()
           }}
         />
       )}
     </div>
+    </StudioContext>
   )
 }

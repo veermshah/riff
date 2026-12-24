@@ -1,35 +1,38 @@
 import { useState } from 'react'
 import { DemoReel } from './DemoReel'
+import { DownloadSection } from './DownloadSection'
 import { KeycapIcon, PencilIcon, ReelIcon } from './Icons'
 
 interface Props {
   busy: boolean
-  progress: number
+  progress: string
   error?: string | null
-  onCreate: (prompt: string) => void
+  onCreate: (prompt: string, whole: boolean) => void
   onCancel: () => void
   onPlayKeys: () => void
   onDemo: () => void
   onBlank: () => void
   onOpen: () => void
+  onLibrary: (() => void) | null
 }
 
 // One tap fills the prompt with a full description you can still edit.
 const STYLES = [
-  { label: 'Lo-fi', prompt: 'A dusty lo-fi hip hop beat at 84 bpm with jazzy keys and a lazy swing' },
+  { label: 'Lo-fi', prompt: 'A dusty lo-fi hip hop song at 84 bpm with jazzy keys and a lazy swing' },
   { label: 'House', prompt: 'A bouncy house groove at 124 bpm with offbeat hats and a piano stab' },
   { label: 'Synthwave', prompt: 'Dreamy synthwave at 100 bpm, big pads, a pulsing bass and an arpeggio' },
   { label: 'Trap', prompt: 'A dark trap beat at 140 bpm with rolling hi-hats, 808 bass and a bell melody' },
-  { label: 'Techno', prompt: 'A driving techno loop at 128 bpm with a rolling bassline and a hypnotic lead' },
-  { label: 'Chill', prompt: 'A warm, chill ambient loop at 80 bpm with soft pads and a gentle pluck melody' }
+  { label: 'Techno', prompt: 'A driving techno track at 128 bpm with a rolling bassline and a hypnotic lead' },
+  { label: 'Chill', prompt: 'A warm, chill ambient song at 80 bpm with soft pads and a gentle pluck melody' }
 ]
 
-export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayKeys, onDemo, onBlank, onOpen }: Props) {
+export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayKeys, onDemo, onBlank, onOpen, onLibrary }: Props) {
   const [text, setText] = useState('')
+  const [whole, setWhole] = useState(true)
 
   const create = () => {
     const p = text.trim()
-    if (p && !busy) onCreate(p)
+    if (p && !busy) onCreate(p, whole)
   }
 
   if (busy) {
@@ -38,7 +41,8 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
         <DemoReel busy />
         <div className="start-copy start-busy">
           <h1>Writing your song…</h1>
-          <p>Claude is composing every part. It starts playing as soon as it's ready{progress > 0 ? ` (${(progress / 1000).toFixed(1)}k chars so far)` : ''}.</p>
+          <p>{progress}</p>
+          <p>A whole song takes a few minutes. It starts playing as soon as it's ready.</p>
           <button className="link" onClick={onCancel}>Cancel</button>
         </div>
       </div>
@@ -50,7 +54,7 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
       <DemoReel busy={false} />
       <div className="start-copy">
       <h1>What do you want to make?</h1>
-      <p className="start-sub">Describe a vibe and Claude writes the whole loop. You can change anything after.</p>
+      <p className="start-sub">Describe a vibe and get a full song to sing on. You can change anything after.</p>
       <form
         className="start-prompt"
         onSubmit={(e) => {
@@ -84,9 +88,15 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
               </button>
             ))}
           </div>
-          <button className="primary create" type="submit" disabled={!text.trim()}>
-            Create song
-          </button>
+          <div className="start-make">
+            <div className="seg small" role="group" aria-label="How much to write">
+              <button type="button" className={whole ? 'on' : ''} onClick={() => setWhole(true)}>Full song</button>
+              <button type="button" className={whole ? '' : 'on'} onClick={() => setWhole(false)}>Just a loop</button>
+            </div>
+            <button className="primary create" type="submit" disabled={!text.trim()}>
+              Create song
+            </button>
+          </div>
         </div>
       </form>
 
@@ -96,7 +106,7 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
         <button className="path" onClick={onPlayKeys}>
           <span className="path-icon"><KeycapIcon /></span>
           <strong>Play it yourself</strong>
-          <span>Jam chords on your keyboard, then let Claude add the band.</span>
+          <span>Jam chords on your keyboard, then have the band built around you.</span>
         </button>
         <button className="path" onClick={onDemo}>
           <span className="path-icon"><ReelIcon /></span>
@@ -109,7 +119,11 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
           <span>Click notes into an empty track by hand.</span>
         </button>
       </div>
-      <button className="link start-open" onClick={onOpen}>Open a saved project file</button>
+      <div className="start-links">
+        {onLibrary && <button className="link" onClick={onLibrary}>Open one of your songs</button>}
+        <button className="link" onClick={onOpen}>Open a project file</button>
+      </div>
+      <DownloadSection />
       </div>
     </div>
   )

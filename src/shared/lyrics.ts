@@ -1,5 +1,5 @@
-import { callStructured } from './claude'
-import type { Song } from './song'
+import { callJson, type AiContext } from './claude'
+import type { Track } from './song'
 
 export interface LyricLine {
   text: string
@@ -19,7 +19,15 @@ export interface LyricsRequest {
   instruction: string
   /** When true, their lines must come back word for word. */
   keepMine: boolean
-  song: Song
+  song: SongFacts
+}
+
+/** What a co-writer needs to know about the music. */
+export interface SongFacts {
+  title: string
+  bpm: number
+  key: string
+  tracks: Pick<Track, 'name' | 'instrument'>[]
 }
 
 export type LyricsResult =
@@ -113,19 +121,12 @@ Write like a good collaborator, not a greeting card:
 
 Return the complete lyrics as sections, including every one of their existing lines.`
 
-function songContext(song: Song): string {
+export function songContext(song: SongFacts): string {
   const parts = song.tracks.map((t) => `${t.name} (${t.instrument})`).join(', ')
   return `Song: "${song.title}", ${song.bpm} bpm, ${song.key}${parts ? `, instruments: ${parts}` : ''}.`
 }
 
-export async function writeLyrics(
-  apiKey: string,
-  model: string,
-  req: LyricsRequest,
-  onProgress: (chars: number) => void,
-  signal?: AbortSignal,
-  opts: { browser?: boolean } = {}
-): Promise<LyricsResult> {
+export async function writeLyrics(ai: AiContext, req: LyricsRequest): Promise<LyricsResult> {
   const keepRule = req.keepMine
     ? 'Keep every one of my lines exactly as written, in the same order, and mark them mine: true. Write new lines around them.'
     : 'You may revise my lines to improve them. Mark a line mine: true only if you left it exactly as I wrote it.'
@@ -138,27 +139,16 @@ What I want: ${req.instruction}
 
 ${keepRule}`
 
-  const res = await callStructured({
-    apiKey,
-    model,
+  const res = await callJson<{ message?: unknown; sections?: unknown }>(ai, {
     system: SYSTEM,
     messages: [{ role: 'user', content }],
     schema: SCHEMA as unknown as Record<string, unknown>,
     effort: 'medium',
-    onProgress,
-    signal,
-    browser: opts.browser,
     tooLongMessage: 'The lyrics were too long to finish. Ask for one section at a time.'
   })
   if (!res.ok) return res
-
-  let parsed: { message?: unknown; sections?: unknown }
-  try {
-    parsed = JSON.parse(res.text)
-  } catch {
-    return { ok: false, error: 'Claude returned something that is not valid JSON. Try again.' }
-  }
-  if (!Array.isArray(parsed.sections)) return { ok: false, error: 'Claude did not return any lyrics. Try again.' }
+  const parsed = res.data
+  if (!Array.isArray(parsed.sections)) return { ok: false, error: 'No lyrics came back. Try again.' }
   const raw = (parsed.sections as unknown[]).map((s) => {
     const r = (s ?? {}) as { label?: unknown; lines?: unknown }
     return {

@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
-import type { Song } from '@shared/song'
+import { useState } from 'react'
+import type { Project } from '@shared/project'
+import { songFacts } from '@shared/songwriter'
 import { sectionsToText, userLines, type LyricSection } from '@shared/lyrics'
 import { api } from '../lib/api'
+import { progressText, useAiProgress } from '../hooks/useComposer'
 
 interface Props {
-  song: Song
+  project: Project
   canCompose: boolean
   composing: boolean
   onType: (lyrics: string) => void
@@ -34,28 +36,25 @@ interface Draft {
   instruction: string
 }
 
-export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onSingIt, onOpenVocals, onOpenSettings }: Props) {
+export function LyricsPanel({ project, canCompose, composing, onType, onAccept, onSingIt, onOpenVocals, onOpenSettings }: Props) {
   const [keepMine, setKeepMine] = useState(true)
   const [custom, setCustom] = useState('')
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const progress = useAiProgress('writeLyrics', busy)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
-
-  useEffect(() => api.onComposeProgress((n) => busy && setProgress(n)), [busy])
 
   const run = async (instruction: string) => {
     if (busy || !instruction.trim()) return
     setBusy(true)
-    setProgress(0)
     setError('')
-    const res = await api.writeLyrics({ lyrics: song.lyrics, instruction, keepMine, song })
+    const res = await api.ai('writeLyrics', { lyrics: project.lyrics, instruction, keepMine, song: songFacts(project) })
     setBusy(false)
     if (res.ok) setDraft({ sections: res.sections, message: res.message, missing: res.missing, instruction })
     else setError(res.error)
   }
 
-  const hasLines = userLines(song.lyrics).length > 0
+  const hasLines = userLines(project.lyrics).length > 0
   const newCount = draft?.sections.reduce((n, s) => n + s.lines.filter((l) => !l.mine).length, 0) ?? 0
 
   return (
@@ -63,21 +62,21 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
       <section className="lyrics-edit">
         <div className="lyrics-head">
           <h2>Your lyrics</h2>
-          <label className="check" title="When on, Claude must return your lines word for word">
+          <label className="check" title="When on, your lines have to come back word for word">
             <input type="checkbox" checked={keepMine} onChange={(e) => setKeepMine(e.target.checked)} />
             Keep my lines exactly
           </label>
         </div>
         <textarea
           className="lyrics-text"
-          value={song.lyrics}
+          value={project.lyrics}
           placeholder={PLACEHOLDER}
           spellCheck
           onChange={(e) => onType(e.target.value)}
         />
         {!canCompose ? (
           <div className="lyrics-key">
-            Add your Anthropic API key to get help with lyrics. <button className="primary" onClick={onOpenSettings}>Open settings</button>
+            Connect an AI to get help with lyrics. <button className="primary" onClick={onOpenSettings}>Open settings</button>
           </div>
         ) : (
           <>
@@ -109,15 +108,15 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
       <section className="lyrics-draft">
         {busy ? (
           <div className="draft-empty">
-            <span className="spinner" /> Writing{progress > 0 ? `, ${(progress / 1000).toFixed(1)}k chars` : '…'}
-            <button className="link" onClick={() => api.cancelCompose()}>Cancel</button>
+            <span className="spinner" /> {progressText(progress)}
+            <button className="link" onClick={() => api.cancelAi('writeLyrics')}>Cancel</button>
           </div>
         ) : error ? (
           <div className="draft-empty error-text">{error}</div>
         ) : draft ? (
           <>
             <div className="lyrics-head">
-              <h2>Claude’s draft</h2>
+              <h2>Draft</h2>
               <span className="muted">{newCount} new line{newCount === 1 ? '' : 's'}</span>
             </div>
             <p className="draft-msg">{draft.message}</p>
@@ -138,7 +137,7 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
               ))}
             </div>
             <div className="draft-actions">
-              <span className="legend"><span className="sw new" /> Claude <span className="sw mine" /> You</span>
+              <span className="legend"><span className="sw new" /> AI <span className="sw mine" /> You</span>
               <span className="spacer" />
               <button onClick={() => setDraft(null)}>Discard</button>
               <button onClick={() => run(draft.instruction)}>Try again</button>
@@ -155,12 +154,12 @@ export function LyricsPanel({ song, canCompose, composing, onType, onAccept, onS
           </>
         ) : (
           <div className="draft-empty">
-            <p>Write a line or a whole verse, then pick what you want next. Claude matches your voice, rhyme scheme and syllable counts, and keeps your lines as they are.</p>
-            <p className="muted">Lyrics are saved with the project, and the composer reads them for mood.</p>
+            <p>Write a line or a whole verse, then pick what you want next. It matches your voice, rhyme scheme and syllable counts, and keeps your lines as they are.</p>
+            <p className="muted">Lyrics are saved with the song, and the music follows their sections and mood.</p>
             <button disabled={!hasLines || !canCompose || composing} onClick={onSingIt} title="Adds a Vocal track with a melody for your lyrics">
               Write a vocal melody for these lyrics
             </button>
-            <button disabled={!hasLines} onClick={onOpenVocals} title="Record yourself singing them, or have Claude sing them">
+            <button disabled={!hasLines} onClick={onOpenVocals} title="Record yourself singing them">
               Sing these lyrics
             </button>
           </div>
