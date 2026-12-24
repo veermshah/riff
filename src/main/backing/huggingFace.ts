@@ -70,8 +70,8 @@ function refusal(data: string) {
   } catch {
     said = data
   }
-  // The demo often fails without a reason; by far the most common one is that the day's time is used up.
-  if (!said || said === 'null') return say('The free demo stopped without saying why. Your free time for today may be used up.')
+  // It hides the reason more often than not.
+  if (!said || said === 'null') return say('The free demo stopped without saying why. It may be out of order, or your free time for today may be used up. Try again later, or with a free account of your own.')
   return explain(said)
 }
 

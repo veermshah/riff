@@ -16,7 +16,7 @@ type What = Extract<AiTask, 'follow' | 'new' | 'vocal'>
 const WHAT: [What, string, string][] = [
   ['follow', 'Follow my song', 'Plays your chords, rhythm and sections in the style you describe. Your Vocal melody is left out, so there is room for you to sing it.'],
   ['new', 'Something new', 'Makes up its own chords and parts in your tempo and key. What you wrote in Arrange is not used.'],
-  ['vocal', 'Around my singing', 'Listens to the vocal you recorded and plays along with it.']
+  ['vocal', 'Around my singing', 'Listens to the vocal you recorded and plays along with it. If you hear your voice twice afterwards, it ended up in the music as well: mute your vocal track or try another version.']
 ]
 
 /** Ask the desktop app how ACE-Step is doing, again and again while somebody is looking. */
