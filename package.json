@@ -1,8 +1,11 @@
 {
-  "name": "ai-music-studio",
+  "name": "riff",
   "productName": "Riff",
   "version": "0.1.0",
-  "description": "Desktop studio for composing music with Claude",
+  "description": "A studio for writing, singing and releasing your own songs",
+  "homepage": "https://riff-studio-one.vercel.app",
+  "repository": "github:veermshah/riff",
+  "author": "Veer Shah",
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
@@ -12,7 +15,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "dev:web": "vite --config vite.web.config.ts",
-    "build:web": "vite build --config vite.web.config.ts"
+    "build:web": "vite build --config vite.web.config.ts",
+    "pack": "electron-vite build && electron-builder --dir && node scripts/check-package.mjs",
+    "dist": "electron-vite build && electron-builder && node scripts/check-package.mjs"
   },
   "license": "MIT",
   "dependencies": {
