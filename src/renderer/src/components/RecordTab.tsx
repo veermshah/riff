@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { newLane, songSeconds, stepSeconds, type Project } from '@shared/project'
+import { MAX_LANES, newLane, songSeconds, stepSeconds, type Project } from '@shared/project'
 import { STEPS_PER_BAR } from '@shared/song'
 import type { AudioSettings } from '../hooks/useAudioPrefs'
 import type { Edit } from '../hooks/useProject'
@@ -126,7 +126,7 @@ export function RecordTab(props: Props) {
           </div>
           {!project.lanes.length && <p className="lane-empty">Press Record and sing. Your takes appear here, under the part of the song you sang them to.</p>}
           <div className="lane-actions">
-            <button onClick={addLane} disabled={recorder.busy}>Add a vocal track</button>
+            <button onClick={addLane} disabled={recorder.busy || project.lanes.length >= MAX_LANES} title={project.lanes.length >= MAX_LANES ? `A song can have ${MAX_LANES} audio tracks. Delete one to add another.` : undefined}>Add a vocal track</button>
             <button onClick={props.onImport} disabled={recorder.busy} title="Put any audio file on the timeline">Import audio</button>
             <span className="spacer" />
             {songSeconds(project) > 20 && (

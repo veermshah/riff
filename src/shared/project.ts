@@ -39,15 +39,27 @@ export type Part = Omit<Track, 'notes'>
 
 export type TakeKind = 'recorded' | 'generated' | 'imported'
 
+/** A stretch of a take, and where on the timeline it belongs. */
+export interface Place {
+  /** Timeline position in steps (may be fractional). */
+  start: number
+  /** Seconds into the take where the stretch begins. */
+  offset: number
+  /** Seconds. */
+  length: number
+}
+
 /** A piece of recorded, sung or generated audio. The samples are stored separately under the same id. */
 export interface Take {
   id: string
   name: string
   kind: TakeKind
-  /** Timeline position (steps, may be fractional) where it was recorded. */
+  /** Timeline position (steps, may be fractional) where it begins. */
   start: number
   /** Seconds. */
   duration: number
+  /** Where its pieces belong, once the sections it was sung over have been moved apart. */
+  places?: Place[]
   tune: TuneSettings
   /** Generated vocals: which voice sang it. */
   voice?: VoiceId
@@ -56,15 +68,9 @@ export interface Take {
 }
 
 /** The part of a take you hear, and where. */
-export interface Clip {
+export interface Clip extends Place {
   id: string
   take: string
-  /** Timeline position in steps (may be fractional). */
-  start: number
-  /** Seconds into the take where the clip begins. */
-  offset: number
-  /** Seconds. */
-  length: number
 }
 
 export interface Lane {
@@ -101,12 +107,17 @@ export interface Project {
 }
 
 export const MAX_BARS = 16
-const MAX_SECTIONS = 32
-const MAX_SLOTS = 80
+export const MAX_SECTIONS = 32
+export const MAX_SLOTS = 80
 export const MAX_PARTS = 16
-const MAX_LANES = 16
+export const MAX_LANES = 16
 /** Ten minutes is the longest song the timeline holds. */
 export const MAX_SECONDS = 600
+// These limits are for making songs longer. A saved song that is already past
+// one always opens whole: this is only here to stop a damaged file.
+const MAX_LIST = 2000
+/** Longest single recording or imported file (seconds). */
+const MAX_TAKE = 4 * 3600
 
 const KIND_WORDS: [RegExp, SectionKind][] = [
   [/pre[\s-]*(chorus|hook)|build|lift/i, 'pre-chorus'],
@@ -168,6 +179,10 @@ export function layout(p: Pick<Project, 'sections' | 'slots'>): Placed[] {
 
 export const totalSteps = (p: Pick<Project, 'sections' | 'slots'>) => layout(p).at(-1)?.to ?? 0
 export const songSeconds = (p: Project) => totalSteps(p) * stepSeconds(p.bpm)
+
+/** Whether so many more bars still fit in the longest song Riff makes. */
+export const hasRoom = (p: Project, bars: number) =>
+  p.slots.length < MAX_SLOTS && p.sections.length < MAX_SECTIONS && songSeconds(p) + bars * STEPS_PER_BAR * stepSeconds(p.bpm) <= MAX_SECONDS + 0.01
 
 /** The slot sounding at a step. */
 export const slotAt = (p: Project, step: number) => layout(p).find((l) => step >= l.from && step < l.to)
@@ -246,29 +261,81 @@ export function relayout(p: Project, change: Partial<Pick<Project, 'sections' | 
   const after = layout(next)
   const same = before.length === after.length && before.every((b, i) => b.slot.id === after[i].slot.id && b.to === after[i].to)
   if (same) return next
-  return { ...next, lanes: p.lanes.map((lane) => ({ ...lane, clips: rippleClips(lane.clips, before, after, stepSeconds(p.bpm)) })) }
+  return { ...next, lanes: p.lanes.map((lane) => rippleLane(lane, before, after, stepSeconds(p.bpm))) }
 }
 
-function rippleClips(clips: Clip[], before: Placed[], after: Placed[], stepSec: number): Clip[] {
+/** Where a take's pieces belong now. */
+export const placesOf = (t: Take): Place[] => t.places ?? [{ start: t.start, offset: 0, length: t.duration }]
+
+function rippleLane(lane: Lane, before: Placed[], after: Placed[], stepSec: number): Lane {
+  const ripple = (clips: Clip[]) => rippleClips(clips, before, after, stepSec, lane.kind === 'music')
+  const takes = lane.takes.map((take) => {
+    const { places: _old, ...whole } = take
+    const places = ripple(placesOf(take).map((x) => ({ ...x, id: take.id, take: take.id }))).map(({ start, offset, length }) => ({ start, offset, length }))
+    // A take whose sections are all gone goes back to where it was.
+    if (!places.length) return whole
+    const [one] = places
+    return places.length === 1 && one.offset < 1e-6 && one.length > take.duration - 1e-3 ? { ...whole, start: one.start } : { ...whole, places }
+  })
+  return { ...lane, takes, clips: ripple(lane.clips) }
+}
+
+/** Seconds of a take that may lap over into a neighbouring section. */
+const BREATH = 0.75
+
+function rippleClips(clips: Clip[], before: Placed[], after: Placed[], stepSec: number, music: boolean): Clip[] {
+  const last = before[before.length - 1]
+  const old = new Set(before.map((b) => b.slot.id))
+  const place = new Map(after.map((a, i) => [a.slot.id, { a, next: after[i + 1] }]))
+  const home = place.get(last.slot.id)
+  // Audio running on past the end of the song belongs to its last section, and
+  // keeps running over new ones added after it. Behind a section it was never
+  // meant for it stops, but a backing track still goes on at the new end.
+  const runsOn = !!home && !(home.next && old.has(home.next.slot.id))
   const out: Clip[] = []
   for (const clip of clips) {
     const end = clip.start + clip.length / stepSec
-    before.forEach((b, i) => {
-      // Audio ringing past the end of the song belongs to the last section.
-      const to = i === before.length - 1 ? Infinity : b.to
-      const from = Math.max(clip.start, b.from)
-      const until = Math.min(end, to)
+    const put = (from: number, until: number, start: number) => {
       if (until - from <= 1e-6) return
-      const j = after.findIndex((a) => a.slot.id === b.slot.id)
-      if (j < 0) return
-      const a = after[j]
-      const start = a.from + (from - b.from)
-      const stop = Math.min(start + (until - from), j === after.length - 1 ? Infinity : a.to)
-      if (stop - start <= 1e-6) return
-      out.push({ ...clip, id: from === clip.start ? clip.id : `c${newId().slice(1)}`, start, offset: clip.offset + (from - clip.start) * stepSec, length: (stop - start) * stepSec })
-    })
+      out.push({ ...clip, id: from === clip.start ? clip.id : `c${newId().slice(1)}`, start, offset: clip.offset + (from - clip.start) * stepSec, length: (until - from) * stepSec })
+    }
+    const pieces: { b: Placed; from: number; until: number }[] = []
+    for (const b of before) {
+      const a = place.get(b.slot.id)?.a
+      const from = Math.max(clip.start, b.from)
+      const open = b === last && (runsOn || (!music && (end - b.to) * stepSec < BREATH))
+      const until = Math.min(end, open ? Infinity : b.to, open || !a ? Infinity : b.from + a.to - a.from)
+      if (until - from > 1e-6) pieces.push({ b, from, until })
+    }
+    // A pickup or a tail that only just reaches into the next section stays with its phrase.
+    const touch = (x: number, y: number) => Math.abs(x - y) < 1e-6
+    const [p0, p1] = pieces
+    if (!music && p1 && (p0.until - p0.from) * stepSec < BREATH && touch(p0.until, p1.from)) {
+      p1.from = p0.from
+      pieces.shift()
+    }
+    const [y, z] = pieces.slice(-2)
+    if (!music && z && (z.until - z.from) * stepSec < BREATH && touch(y.until, z.from)) {
+      y.until = z.until
+      pieces.pop()
+    }
+    for (const { b, from, until } of pieces) {
+      const a = place.get(b.slot.id)?.a
+      if (!a) continue
+      const early = Math.max(0, b.from - from - a.from)
+      put(from + early, until, a.from + (from + early - b.from))
+    }
+    if (music && !runsOn) {
+      const from = Math.max(clip.start, last.to)
+      put(from, end, after[after.length - 1].to + (from - last.to))
+    }
   }
-  return joinClips(out, stepSec)
+  // Audio that runs on makes way for what is already there.
+  out.sort((x, y) => x.start - y.start)
+  return joinClips(out.map((c, i) => {
+    const next = out[i + 1]
+    return next && next.start < c.start + c.length / stepSec - 1e-6 ? { ...c, length: (next.start - c.start) * stepSec } : c
+  }), stepSec)
 }
 
 /** Sort clips and join neighbours that are really one continuous stretch of a take. */
@@ -282,6 +349,20 @@ export function joinClips(clips: Clip[], stepSec: number): Clip[] {
     } else out.push({ ...c })
   }
   return out
+}
+
+/**
+ * A finished rewrite, put into the song as it is by then. Words typed, takes
+ * recorded and settings changed meanwhile are newer than what the AI was given.
+ */
+export function adoptRewrite(p: Project, written: Project): Project {
+  const { lanes } = relayout(p, { sections: written.sections, slots: written.slots })
+  // Singing can't follow a new tempo or key.
+  const sung = p.lanes.some((l) => l.clips.length)
+  return {
+    ...p, title: written.title, swing: written.swing, sections: written.sections, slots: written.slots, parts: written.parts, lanes,
+    bpm: sung ? p.bpm : written.bpm, key: sung ? p.key : written.key
+  }
 }
 
 export const addSection = (p: Project, section: Section, at = p.slots.length): Project =>
@@ -361,15 +442,19 @@ export function cutClips(clips: Clip[], from: number, to: number, stepSec: numbe
   })
 }
 
-/** Make a take the one you hear between two steps, as far as it reaches. */
+/** Make a take the one you hear between two steps, as far as it reaches, wherever its sections are now. */
 export function hearTake(lane: Lane, takeId: string, from: number, to: number, stepSec: number): Lane {
   const take = lane.takes.find((t) => t.id === takeId)
   if (!take) return lane
-  const a = Math.max(from, take.start)
-  const b = Math.min(to, take.start + take.duration / stepSec)
-  if (b - a <= 1e-6) return lane
-  const clip: Clip = { id: `c${newId().slice(1)}`, take: take.id, start: a, offset: (a - take.start) * stepSec, length: (b - a) * stepSec }
-  return { ...lane, clips: joinClips([...cutClips(lane.clips, a, b, stepSec), clip], stepSec) }
+  let clips = lane.clips
+  for (const x of placesOf(take)) {
+    const a = Math.max(from, x.start)
+    const b = Math.min(to, x.start + x.length / stepSec)
+    if (b - a <= 1e-6) continue
+    const clip: Clip = { id: `c${newId().slice(1)}`, take: take.id, start: a, offset: x.offset + (a - x.start) * stepSec, length: (b - a) * stepSec }
+    clips = joinClips([...cutClips(clips, a, b, stepSec), clip], stepSec)
+  }
+  return clips === lane.clips ? lane : { ...lane, clips }
 }
 
 export function newLane(name: string, kind: Lane['kind']): Lane {
@@ -389,7 +474,7 @@ export interface GuideNote {
 
 /**
  * The melody lined up with a take. Where clips have moved with their section
- * they decide what the singer was singing; elsewhere the place it was recorded does.
+ * they decide what the singer was singing; elsewhere the take's own places do.
  */
 export function guideFor(p: Project, take: Take, melody: Note[], clips: Clip[]): GuideNote[] {
   const stepSec = stepSeconds(p.bpm)
@@ -405,8 +490,7 @@ export function guideFor(p: Project, take: Take, melody: Note[], clips: Clip[]):
       out.push({ midi, from: Math.max(from, offset), to: Math.min(to, offset + length) })
     }
   }
-  if (mine.length) for (const c of mine) add(c.offset, c.length, c.start)
-  else add(0, take.duration, take.start)
+  for (const x of mine.length ? mine : placesOf(take)) add(x.offset, x.length, x.start)
   return out.sort((a, b) => a.from - b.from)
 }
 
@@ -428,28 +512,32 @@ export function normalizeTune(raw: unknown): TuneSettings {
   }
 }
 
+function normalizePlace(raw: Record<string, unknown>, duration: number): Place {
+  const offset = clamp(num(raw.offset, 0), 0, duration)
+  return { start: clamp(num(raw.start, 0), 0, 1e5), offset, length: clamp(num(raw.length, 0), 0, duration - offset) }
+}
+
 function normalizeLane(raw: Record<string, unknown>): Lane {
   const seen = new Set<string>()
-  const takes: Take[] = list(raw.takes).slice(0, 100).flatMap((t) => {
+  const takes: Take[] = list(raw.takes).slice(0, MAX_LIST).flatMap((t) => {
     if (typeof t.id !== 'string' || !t.id || seen.has(t.id)) return []
     seen.add(t.id)
     const voice = (VOICES as readonly string[]).includes(t.voice as string) ? (t.voice as VoiceId) : undefined
     const source = normalizeSource(t.source)
     const kind: TakeKind = t.kind === 'generated' || t.kind === 'imported' ? t.kind : 'recorded'
+    const duration = clamp(num(t.duration, 0), 0, MAX_TAKE)
+    const places = list(t.places).slice(0, MAX_LIST).map((x) => normalizePlace(x, duration)).filter((x) => x.length > 0)
     return [{
-      id: t.id.slice(0, 60), name: str(t.name, 'Take', 60), kind,
-      start: clamp(num(t.start, 0), 0, 1e5), duration: clamp(num(t.duration, 0), 0, MAX_SECONDS + 60),
+      id: t.id.slice(0, 60), name: str(t.name, 'Take', 60), kind, start: clamp(num(t.start, 0), 0, 1e5), duration, ...(places.length ? { places } : {}),
       tune: normalizeTune(t.tune), ...(voice ? { voice } : {}), ...(source ? { source } : {})
     }]
   })
   const byId = new Map(takes.map((t) => [t.id, t]))
-  const clips: Clip[] = list(raw.clips).slice(0, 2000).flatMap((c) => {
+  const clips: Clip[] = list(raw.clips).slice(0, MAX_LIST * 5).flatMap((c) => {
     const take = byId.get(c.take as string)
     if (!take) return []
-    const offset = clamp(num(c.offset, 0), 0, take.duration)
-    const length = clamp(num(c.length, 0), 0, take.duration - offset)
-    if (length <= 0) return []
-    return [{ id: str(c.id, `c${newId().slice(1)}`, 60), take: take.id, start: clamp(num(c.start, 0), 0, 1e5), offset, length }]
+    const place = normalizePlace(c, take.duration)
+    return place.length > 0 ? [{ id: str(c.id, `c${newId().slice(1)}`, 60), take: take.id, ...place }] : []
   })
   const mix = normalizeMix(raw.mix)
   return {
@@ -492,17 +580,19 @@ export function normalizeProject(raw: unknown): Project {
   if (!Array.isArray(r.sections)) return fromLoop(raw)
   const base = normalizeSong({ title: r.title, bpm: r.bpm, key: r.key, swing: r.swing, lyrics: r.lyrics, bars: 1, tracks: [] })
 
-  const partIds = new Set<string>()
+  /** Part ids as saved, to find their notes by. */
+  const savedAs = new Map<string, string>()
   const parts: Part[] = list(r.parts).slice(0, MAX_PARTS).flatMap((x) => {
-    const [t] = normalizeSong({ tracks: [{ ...x, notes: [] }] }).tracks
-    if (partIds.has(t.id)) return []
-    partIds.add(t.id)
-    const { notes: _n, ...part } = t
+    const [{ notes: _n, ...t }] = normalizeSong({ tracks: [{ ...x, notes: [] }] }).tracks
+    // Notes are looked up by part id, so an id must not be something every object already has.
+    const part = t.id in {} ? { ...t, id: newId() } : t
+    if (savedAs.has(part.id)) return []
+    savedAs.set(part.id, t.id)
     return [part]
   })
 
   const sectionIds = new Set<string>()
-  let sections: Section[] = list(r.sections).slice(0, MAX_SECTIONS).flatMap((s) => {
+  let sections: Section[] = list(r.sections).slice(0, MAX_LIST).flatMap((s) => {
     const id = str(s.id, `s${newId().slice(1)}`, 60)
     if (sectionIds.has(id)) return []
     sectionIds.add(id)
@@ -511,7 +601,8 @@ export function normalizeProject(raw: unknown): Project {
     const rawNotes = (s.notes && typeof s.notes === 'object' ? s.notes : {}) as Record<string, unknown>
     const notes: Section['notes'] = {}
     for (const part of parts) {
-      const clean = cleanNotes(Object.hasOwn(rawNotes, part.id) ? rawNotes[part.id] : [], part.instrument, bars * STEPS_PER_BAR)
+      const id = savedAs.get(part.id)!
+      const clean = cleanNotes(Object.hasOwn(rawNotes, id) ? rawNotes[id] : [], part.instrument, bars * STEPS_PER_BAR)
       if (clean.length) notes[part.id] = clean
     }
     return [{ id, name, kind: (SECTION_KINDS as readonly string[]).includes(s.kind as string) ? (s.kind as SectionKind) : kindOf(name), bars, notes }]
@@ -519,7 +610,7 @@ export function normalizeProject(raw: unknown): Project {
   if (!sections.length) sections = [newSection('Verse', 4)]
 
   const slotIds = new Set<string>()
-  let slots: Slot[] = list(r.slots).flatMap((s) => {
+  let slots: Slot[] = list(r.slots).slice(0, MAX_LIST).flatMap((s) => {
     if (typeof s.section !== 'string' || !sections.some((x) => x.id === s.section)) return []
     let id = str(s.id, `p${newId().slice(1)}`, 60)
     if (slotIds.has(id)) id = `p${newId().slice(1)}`
@@ -527,20 +618,11 @@ export function normalizeProject(raw: unknown): Project {
     return [{ id, section: s.section }]
   })
   if (!slots.length) slots = sections.map((s) => newSlot(s.id))
-  // Keep within the longest song the timeline holds.
-  const room = MAX_SECONDS / stepSeconds(base.bpm)
-  let used = 0
-  slots = slots.slice(0, MAX_SLOTS).filter((s) => {
-    const steps = sections.find((x) => x.id === s.section)!.bars * STEPS_PER_BAR
-    if (used && used + steps > room) return false
-    used += steps
-    return true
-  })
   sections = sections.filter((s) => slots.some((x) => x.section === s.id))
 
   const idea = normalizeIdea(r.idea)
   const laneIds = new Set<string>()
-  const lanes = list(r.lanes).slice(0, MAX_LANES).map(normalizeLane).filter((l) => !laneIds.has(l.id) && laneIds.add(l.id))
+  const lanes = list(r.lanes).slice(0, MAX_LIST).map(normalizeLane).filter((l) => !laneIds.has(l.id) && laneIds.add(l.id))
   return {
     version: 2, id: str(r.id, uniqueId('song'), 60), title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, lyrics: base.lyrics,
     sections, slots, parts, lanes, bandMuted: r.bandMuted === true,
