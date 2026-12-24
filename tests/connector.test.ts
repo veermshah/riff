@@ -82,7 +82,25 @@ describe('what a connected assistant can do', () => {
     expect(p.lyrics).toBe('[Verse]\nHello')
     expect(p.ai).toMatchObject({ lyrics: true, by: ['Codex'] })
     expect(run(p, 'write_plan', { theme: 'Leaving home' }).project!.idea?.theme).toBe('Leaving home')
+    // A song that has begun keeps its shape; its own words stay the musician's.
+    const mine = { ...p, idea: { theme: 'x', hook: 'my line', hookMine: true, sections: [{ name: 'Verse', bars: 4, says: '', lines: ['said by me'] }] } }
+    const next = run(mine, 'write_plan', { theme: 'Leaving home', mood: 'tired', sections: [{ name: 'verse', says: 'the door', lines: ['put in my mouth'] }] }).project!
+    expect(next.idea).toEqual({ theme: 'Leaving home', mood: 'tired', hook: 'my line', hookMine: true, sections: [{ name: 'verse', bars: 8, says: 'the door', lines: ['said by me'] }] })
+    expect(next.sections).toEqual(p.sections)
+    expect(run(mine, 'write_plan', { theme: 'a', hook: 'their line' }).project!.idea).not.toHaveProperty('hookMine')
+    expect(refused(p, 'write_plan', { theme: 'a', sections: 'verse' })).toMatch(/has to be a list/)
     expect(run(p, 'add_part', { name: 'Rhodes', instrument: 'electric-piano-1' }).ok || run(p, 'add_part', { name: 'Rhodes', instrument: 'keys' }).ok).toBe(true)
+  })
+
+  it('lays an empty song out from a plan', () => {
+    const { project: p, text } = run(emptyProject(), 'write_plan', { theme: 'Home', title: 'Kitchen Radio', sections: [{ name: 'Verse 1', says: 'a' }, { name: 'Chorus', bars: 4, says: 'b' }, { name: 'Verse 2', says: 'c' }, { name: 'Chorus', says: 'b' }] })
+    expect(p!.title).toBe('Kitchen Radio')
+    expect(p!.slots).toHaveLength(4)
+    expect(p!.sections.map((s) => [s.name, s.bars])).toEqual([['Verse 1', 8], ['Chorus', 4], ['Verse 2', 8]])
+    expect(p!.lyrics).toContain('[Verse 2]')
+    expect(p!.ai?.lyrics).not.toBe(true)
+    expect(text).toContain('Verse 1 (8 bars) > Chorus (4 bars)')
+    expect(run(p!, 'read_song', {}).text).toContain('- Chorus, 4 bars: b')
   })
 
   it('turns down nonsense with something to act on', () => {

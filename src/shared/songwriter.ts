@@ -10,6 +10,9 @@ import {
   relayout, songSeconds, stepSeconds, type Part, type Project, type Section
 } from './project'
 import type { ChatTurn } from './ipc'
+import { ideaContext } from './lyrics'
+import type { NoteText } from './notes'
+import { ideaText } from './planner'
 
 export interface ComposeSongRequest {
   prompt: string
@@ -19,6 +22,8 @@ export interface ComposeSongRequest {
   section?: string
   /** 'melody': write only a "Vocal" guide melody over the music that is there. */
   task?: 'melody'
+  /** The musician's notes behind the song's plan. */
+  notes?: NoteText[]
 }
 
 export type ComposeSongResult = { ok: true; project: Project; message: string } | { ok: false; error: string }
@@ -167,7 +172,11 @@ export function describeSong(p: Project): string {
   return lines.join('\n')
 }
 
-const lyricsBlock = (p: Project) => (p.lyrics.trim() ? `\n\nLyrics:\n${p.lyrics.trim()}` : '')
+const lyricsBlock = (p: Project) =>
+  (p.idea ? `\n\nWhat the musician wants the song to be:\n${ideaText(p.idea)}` : '') + (p.lyrics.trim() ? `\n\nLyrics:\n${p.lyrics.trim()}` : '')
+
+/** Sections laid out from a plan, waiting for their first notes. */
+const laidOut = (p: Project) => !!p.idea?.sections?.length && !p.lanes.some((l) => l.clips.length) && p.sections.every((s) => Object.values(s.notes).every((n) => !n.length))
 
 const turns = (history: ChatTurn[]) => history.slice(-8).map((t) => ({ role: t.role, content: t.text }))
 
@@ -247,7 +256,8 @@ export function applyPlan(p: Project, plan: SongPlan): Project {
   // Neither played parts nor recordings survive a change of tempo or key.
   const lockedMusic = locked.length > 0 || p.lanes.some((l) => l.clips.length)
   const next: Project = {
-    ...p, title: plan.title, swing: plan.swing, parts,
+    // A title the musician chose for their plan stays.
+    ...p, title: p.idea?.title === p.title ? p.title : plan.title, swing: plan.swing, parts,
     bpm: lockedMusic ? p.bpm : plan.bpm, key: lockedMusic ? p.key : plan.key
   }
   return normalizeProject(relayout(next, { sections, slots }))
@@ -306,9 +316,12 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
 /** Plan the song, then write what the plan asks for. */
 async function composeWhole(ai: AiContext, req: ComposeSongRequest, stage: OnStage): Promise<ComposeSongResult> {
   stage('Planning the song')
+  const p = req.project
+  const notes = p.idea ? ideaContext(undefined, req.notes ?? []) : ''
+  const fresh = laidOut(p) ? '\n\nNothing is composed yet. The musician planned these sections, so write all of them and keep their names, their order and the title. Tempo, key and instruments are yours to choose.' : ''
   const planned = await callJson(ai, {
     system: PLAN_SYSTEM,
-    messages: [...turns(req.history), { role: 'user', content: `Current song:\n${describeSong(req.project)}${lyricsBlock(req.project)}\n\nRequest: ${req.prompt}` }],
+    messages: [...turns(req.history), { role: 'user', content: `${notes}Current song:\n${describeSong(p)}${lyricsBlock(p)}${fresh}\n\nRequest: ${req.prompt}` }],
     schema: PLAN_SCHEMA as unknown as Record<string, unknown>
   })
   if (!planned.ok) return planned

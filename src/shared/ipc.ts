@@ -3,6 +3,8 @@ import type { AiAuth, AiProvider } from './claude'
 import type { DesktopApi } from './desktop'
 import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
+import type { PlanSongRequest, PlanSongResult } from './planSong'
+import type { ReviewSongRequest, ReviewSongResult } from './review'
 import type { AlignRequest, AlignResult } from './vocals/score'
 import type { ComposeSongRequest, ComposeSongResult } from './songwriter'
 
@@ -29,6 +31,10 @@ export type ComposeResult =
 export interface AiJobs {
   composeSong: [ComposeSongRequest, ComposeSongResult]
   writeLyrics: [LyricsRequest, LyricsResult]
+  /** Notes to theme, hook and sections. */
+  planSong: [PlanSongRequest, PlanSongResult]
+  /** Measurements and lyrics to honest feedback with fixes. */
+  reviewSong: [ReviewSongRequest, ReviewSongResult]
   /** Fit the lyrics to the Vocal melody, syllable by syllable, for the singing voice. */
   alignLyrics: [AlignRequest, AlignResult]
 }

@@ -57,8 +57,9 @@ export function lyricsBySlot(p: Project): Map<string, string[]> {
     if (!block) continue
     used.add(block)
     bySection.set(section.id, block)
-    // "[Chorus]" on its own means "the chorus again".
-    const lines = block.lines.length ? block.lines : (blocks.find((b) => b.lines.length && kindOf(b.label) === kind)?.lines ?? [])
+    // "[Chorus]" on its own means "the chorus again"; a "[Verse 2]" on its own is still to be written.
+    const again = (b: Block) => b.lines.length > 0 && (sameWords ? kindOf(b.label) === kind : b.label.toLowerCase() === block.label.toLowerCase())
+    const lines = block.lines.length ? block.lines : (blocks.find(again)?.lines ?? [])
     if (lines.length) out.set(slot.id, lines)
   }
   return out

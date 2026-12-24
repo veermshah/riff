@@ -59,9 +59,26 @@ export const TOOLS: Tool[] = [
     inputSchema: input({ lyrics: { type: 'string', maxLength: 20000, description: 'All of the lyrics, one line per sung line, with headers like [Verse 1] and [Chorus].' } }, ['lyrics'])
   },
   {
-    name: 'write_plan', title: 'Save the idea for the song', annotations: replaces,
-    description: 'Save what the song is about, for the musician and for whatever is written next: theme, point of view, images, hook, and what happens in each section.',
-    inputSchema: input({ theme: { type: 'string', maxLength: 1000, description: 'The idea in plain words, up to 1000 characters.' } }, ['theme'])
+    name: 'write_plan', title: 'Save the plan for the song', annotations: replaces,
+    description: 'Save what the song is about, for the musician and for whatever is written next. Read the notebook first and build on what is specific in it. When the song is still empty, the sections are laid out from the plan, ready for write_section and write_lyrics. Anything you leave out keeps what it had.',
+    inputSchema: input({
+      theme: { type: 'string', maxLength: 1000, description: 'What the song is about, in one or two plain sentences.' },
+      title: { type: 'string', maxLength: 80 },
+      pointOfView: { type: 'string', maxLength: 300, description: 'Who is singing, to whom, and when.' },
+      mood: { type: 'string', maxLength: 300 },
+      hook: { type: 'string', maxLength: 300, description: 'The line the chorus is built on.' },
+      sections: {
+        type: 'array', maxItems: 24, description: 'The song in playing order. List a chorus again each time it returns, under the same name, and give verses numbers.',
+        items: {
+          type: 'object', required: ['name', 'says'], additionalProperties: false,
+          properties: {
+            name: { type: 'string', maxLength: 40, description: 'e.g. "Intro", "Verse 1", "Chorus", "Bridge".' },
+            bars: { type: 'integer', minimum: 1, maximum: 16, description: 'Usually 4 or 8. 8 when left out.' },
+            says: { type: 'string', maxLength: 500, description: 'What this part tells the listener.' }
+          }
+        }
+      }
+    }, ['theme'])
   },
   {
     name: 'add_part', title: 'Add an instrument', annotations: adds,
