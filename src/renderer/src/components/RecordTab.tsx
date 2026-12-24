@@ -102,7 +102,7 @@ export function RecordTab(props: Props) {
       <SingAlong project={project} player={player} />
       <div className="sheet">
         <main className="arrange">
-          <BackingPanel />
+          <BackingPanel onImport={props.onImport} />
           <div className="timeline" ref={scroller}>
             <div className="timeline-inner" style={{ width: Math.ceil((total / STEPS_PER_BAR) * barW) }}>
               <SongStrip project={project} player={player} barW={barW} edit={edit} playhead={false} />

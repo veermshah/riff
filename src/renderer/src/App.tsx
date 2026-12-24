@@ -13,6 +13,7 @@ import { blankRecord, saveSong, type SongRecord } from './lib/library'
 import { renderMaster } from './lib/master'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
+import { useBacking } from './hooks/useBacking'
 import { progressText, useComposer } from './hooks/useComposer'
 import { StudioContext, type Studio, type Tab } from './hooks/studio'
 import { useKeys } from './hooks/useKeys'
@@ -77,6 +78,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [working, setWorking] = useState('')
 
   const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
+  const backing = useBacking({ latest, edit, takes, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
 
@@ -243,7 +245,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   }
 
   const studio: Studio = {
-    project, latest, edit, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    project, latest, edit, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
       if (settings.hasApiKey) return run()
       retry.current = run

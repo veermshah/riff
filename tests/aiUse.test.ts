@@ -42,7 +42,7 @@ describe('aiUse', () => {
   })
 
   it('survives saving, and junk', () => {
-    const p = withLane(creditAi(emptyProject(), 'notes'), take({ source: { ...source, host: 'Hugging Face', timing: 'drifts' } }))
+    const p = withLane(creditAi(emptyProject(), 'notes'), take({ source: { ...source, host: 'Hugging Face', bpm: 96, part: 'drums', timing: 'drifts' } }))
     const back = normalizeProject(JSON.parse(JSON.stringify(p)))
     expect(back.ai).toEqual(p.ai)
     expect(back.lanes[0].takes[0].source).toEqual(p.lanes[0].takes[0].source)

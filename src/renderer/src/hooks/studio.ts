@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { Settings } from '@shared/ipc'
 import type { Project } from '@shared/project'
 import type { AudioSettings } from './useAudioPrefs'
+import type { Backing } from './useBacking'
 import type { SongAsk } from './useComposer'
 import type { Edit } from './useProject'
 import type { Player } from './usePlayer'
@@ -20,6 +21,7 @@ export interface Studio {
   player: Player
   takes: Takes
   vocals: Vocals
+  backing: Backing
   recorder: Recorder
   audio: AudioSettings
   settings: Settings

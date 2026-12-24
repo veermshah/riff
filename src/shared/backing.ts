@@ -17,6 +17,10 @@ export interface AiSource {
   date?: string
   /** Made on a hosted service instead of the musician's own computer. */
   host?: string
+  /** The song's tempo when it was made; the audio doesn't follow later changes. */
+  bpm?: number
+  /** One instrument on its own instead of a whole band. */
+  part?: string
   timing?: Timing
 }
 
@@ -29,11 +33,14 @@ export function normalizeSource(raw: unknown): AiSource | undefined {
   const model = text(r.model, 80)
   const host = text(r.host, 60)
   const date = typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : undefined
+  const part = text(r.part, 40)
+  const bpm = typeof r.bpm === 'number' && r.bpm >= 20 && r.bpm <= 400 ? r.bpm : undefined
   const task = AI_TASKS.find((t) => t === r.task)
   const timing = (['on', 'drifts', 'unsure'] as const).find((t) => t === r.timing)
   return {
     engine, prompt: text(r.prompt, 2000) ?? '',
-    ...(model ? { model } : {}), ...(task ? { task } : {}), ...(date ? { date } : {}), ...(host ? { host } : {}), ...(timing ? { timing } : {})
+    ...(model ? { model } : {}), ...(task ? { task } : {}), ...(date ? { date } : {}), ...(host ? { host } : {}),
+    ...(bpm ? { bpm } : {}), ...(part ? { part } : {}), ...(timing ? { timing } : {})
   }
 }
 
