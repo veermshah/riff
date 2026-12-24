@@ -127,6 +127,17 @@ describe('uploading', () => {
     expect(world.events.some((e) => e.waiting)).toBe(true)
   }, 20_000)
 
+  it('asks what arrived when a piece came twice, but takes a real no for an answer', async () => {
+    await connect()
+    mock.mixups = 2
+    const bytes = video(2_500_000)
+    expect(await call('upload', { bytes, type: 'video/webm', details })).toMatchObject({ ok: true })
+    expect(Buffer.compare(mock.videos[0].bytes, Buffer.from(bytes))).toBe(0)
+    mock.never = true
+    expect(await call('upload', { bytes, type: 'video/webm', details })).toMatchObject({ ok: false, problem: 'failed' })
+    expect(mock.videos).toHaveLength(1)
+  })
+
   it('starts over when YouTube forgot the upload', async () => {
     await connect()
     mock.forgets = true

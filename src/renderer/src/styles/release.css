@@ -81,6 +81,16 @@
 .cov-slide input { width: 100%; max-width: 280px; }
 .cov-rules { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 74ch; }
 
+.rel-box { padding: 12px 14px; border: 1.5px solid var(--hair); border-radius: 7px; }
+.rel-box > span:first-child { flex: 1 1 260px; }
+.rel-trouble { padding: 9px 13px; border: 1.5px solid var(--ink); border-left: 8px solid var(--pink); border-radius: 7px; }
+.rel-how { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 9px; max-width: 74ch; }
+.rel-how li::marker { font-family: var(--display); }
+.rel-list .rel-video { grid-template-columns: 1fr auto auto; align-items: center; }
+.release textarea { resize: vertical; line-height: 1.45; }
+.release .fold { max-width: 74ch; }
+.release .fold form { margin-top: 12px; }
+
 @media (max-width: 1180px) { .cov { grid-template-columns: minmax(0, 1fr); } .cov-view { max-width: 420px; } }
 
 @media (max-width: 760px) {

@@ -75,7 +75,10 @@ async function put(u: Upload, piece: Uint8Array | null, signal: AbortSignal): Pr
     u.sent = 0
     throw new YouTubeError('offline', '')
   }
-  throw await trouble(res)
+  const err = await trouble(res)
+  // After a cut line the network itself may send a piece twice. YouTube then objects to the second one.
+  if (piece && err.problem !== 'offline' && [400, 409, 412, 416].includes(res.status)) throw Object.assign(err, { mixup: true })
+  throw err
 }
 
 /** Runs until the video is there. A 'paused' error means the same upload can go on later. */
@@ -84,6 +87,7 @@ export async function send(u: Upload, { signal, onProgress, pause = 1000 }: Opti
   let failed = 0
   // After any doubt, ask how much has arrived before sending more.
   let doubt = !!u.address
+  let objected = -1
   for (;;) {
     try {
       if (!u.address) await begin(u, signal)
@@ -97,7 +101,14 @@ export async function send(u: Upload, { signal, onProgress, pause = 1000 }: Opti
       failed = 0
       onProgress({ done: u.sent / total, waiting: false })
     } catch (err) {
-      if (!(err instanceof YouTubeError) || err.problem !== 'offline') throw err
+      if (!(err instanceof YouTubeError)) throw err
+      if ((err as { mixup?: boolean }).mixup && objected !== u.sent) {
+        // Once per piece: when the count is right and YouTube still says no, it means it.
+        objected = u.sent
+        doubt = true
+        continue
+      }
+      if (err.problem !== 'offline') throw err
       if (++failed >= TRIES) throw new YouTubeError('paused', 'The connection was lost, so the upload is waiting. Check your internet and continue. It goes on where it stopped.')
       onProgress({ done: u.sent / total, waiting: true })
       const { after = 0 } = err as { after?: number }

@@ -117,6 +117,17 @@ export function fitTags(tags: string[]): string[] {
   return out
 }
 
+/** A first version of what people read under the video. Legal names are never in it. */
+export function suggestVideo(title: string, artist: string, guests: string[], genre: string, lyrics: string, made: string): { title: string; text: string; tags: string } {
+  const by = [artist, ...guests].map((n) => n.trim()).filter(Boolean)
+  const words = lyrics.trim() ? `Lyrics\n\n${lyrics.trim()}` : ''
+  return {
+    title: cut(by.length ? `${by[0]} - ${title}${by.length > 1 ? ` (feat. ${by.slice(1).join(', ')})` : ''}` : title, TITLE_MAX),
+    text: cut([by.length ? `“${title}” by ${by.join(' and ')}.` : `“${title}”`, made, words].filter(Boolean).join('\n\n'), TEXT_MAX),
+    tags: fitTags([title, ...by, genre, 'original song']).join(', ')
+  }
+}
+
 /** What is sent to YouTube. Private is written here, once, and nothing the page sends can change it. */
 export function videoResource(raw: unknown) {
   const d = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>

@@ -450,8 +450,8 @@ export function drawCover(g: Ctx, s: number, input: CoverInput) {
     wear(dark, s, rnd, 5000)
     wear(light, s, rnd, 5000)
     g.globalCompositeOperation = 'multiply'
-    // The second plate never lands exactly on the first.
-    g.drawImage(light.canvas, 0.0035 * s, down - 0.0025 * s)
+    // The second plate never lands exactly on the first. It is a touch larger, so no edge stays bare.
+    g.drawImage(light.canvas, -0.0025 * s, down - 0.0065 * s, 1.009 * s, 1.009 * s)
     g.drawImage(dark.canvas, 0, down)
     g.globalCompositeOperation = 'source-over'
   }

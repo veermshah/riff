@@ -58,6 +58,10 @@ export interface ReleaseInfo {
   /** The artist's own page on Spotify. */
   spotifyArtist: string
   videos: UploadedVideo[]
+  /** What the person wrote for YouTube; Riff's own suggestion when null. */
+  video: { title: string; text: string; tags: string } | null
+  /** Is it made for children? YouTube has to be told. */
+  forKids: boolean | null
 }
 
 /** Legal names. Never part of the song: see the top of this file. */
@@ -125,6 +129,7 @@ export function normalizeRelease(raw: unknown): ReleaseInfo {
   const a = r.ai && typeof r.ai === 'object' ? (r.ai as Record<string, unknown>) : null
   const links = (r.links && typeof r.links === 'object' ? r.links : {}) as Record<string, unknown>
   const videos = (Array.isArray(r.videos) ? r.videos : []).filter((v) => v && typeof v === 'object' && YT_ID.test(String((v as UploadedVideo).id)))
+  const v = r.video && typeof r.video === 'object' ? (r.video as Record<string, unknown>) : null
   const year = num(r.year, 0)
   return {
     artist: text(r.artist, 120),
@@ -144,7 +149,9 @@ export function normalizeRelease(raw: unknown): ReleaseInfo {
     done: texts(r.done, 60, 40),
     links: Object.fromEntries(LINKS.flatMap((k) => (httpsUrl(links[k]) ? [[k, httpsUrl(links[k])]] : []))),
     spotifyArtist: httpsUrl(r.spotifyArtist),
-    videos: videos.slice(-30).map((v) => ({ id: String((v as UploadedVideo).id), title: text((v as UploadedVideo).title, 120), at: num((v as UploadedVideo).at, 0) }))
+    videos: videos.slice(-30).map((v) => ({ id: String((v as UploadedVideo).id), title: text((v as UploadedVideo).title, 120), at: num((v as UploadedVideo).at, 0) })),
+    video: v ? { title: text(v.title, 200), text: text(v.text, 6000), tags: text(v.tags, 1000) } : null,
+    forKids: yesNo(r.forKids)
   }
 }
 
@@ -159,7 +166,7 @@ export function normalizePeople(raw: unknown): People {
 }
 
 /** A copy of a song is a new recording: it needs its own codes, and nothing has been sent yet. */
-export const freshRelease = (r: ReleaseInfo): ReleaseInfo => ({ ...r, isrc: '', upc: '', date: '', status: 'draft', done: [], links: {}, videos: [] })
+export const freshRelease = (r: ReleaseInfo): ReleaseInfo => ({ ...r, isrc: '', upc: '', date: '', status: 'draft', done: [], links: {}, videos: [], video: null })
 
 // ---------------------------------------------------------------------------
 // Dates. Plain YYYY-MM-DD, worked out at noon UTC so no time zone can shift a day.

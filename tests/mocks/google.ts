@@ -22,6 +22,10 @@ export class MockGoogle {
   drops = 0
   /** Take the piece but cut the connection before saying so. */
   losesAnswers = 0
+  /** Take the piece, then object as if it came twice, this many times. */
+  mixups = 0
+  /** Refuse every piece. */
+  never = false
   /** Answer pieces with a server error, this many times. */
   hiccups = 0
   /** Forget running uploads, once. */
@@ -143,6 +147,7 @@ export class MockGoogle {
       here += (c as Buffer).length
       if (here > cut) return void req.socket.destroy()
     }
+    if (this.never || this.mixups > 0) { this.mixups--; if (this.never) { u.got = []; u.size = 0 } return error(400, 'badRequest') }
     if (this.slow) await new Promise((r) => setTimeout(r, this.slow))
     if (this.losesAnswers > 0) { this.losesAnswers--; return void req.socket.destroy() }
     // Anything but the last piece has to be a multiple of 256 KB.

@@ -5,11 +5,12 @@ import { useRelease } from '../hooks/useRelease'
 import { Cover } from './release/Cover'
 import { Details } from './release/Details'
 import { Ready } from './release/Ready'
+import { YouTube } from './release/YouTube'
 import { longDate, Picture } from './release/bits'
 import '../styles/release.css'
 
-type Step = 'details' | 'cover' | 'ready'
-const STEPS: [Step, string][] = [['details', 'Details'], ['cover', 'Cover'], ['ready', 'Check']]
+type Step = 'details' | 'cover' | 'ready' | 'youtube'
+const STEPS: [Step, string][] = [['details', 'Details'], ['cover', 'Cover'], ['ready', 'Check'], ['youtube', 'YouTube']]
 const STATUS = { draft: 'Not sent yet', sent: 'Sent', review: 'In review', returned: 'Sent back to you', live: 'Out now' }
 
 /** Get the song ready for Spotify, YouTube and SoundCloud. */
@@ -36,7 +37,7 @@ function Centre() {
     else setTab(to)
   }
   const toFix = (of: (i: ReadyItem) => boolean) => items.filter((i) => i.state === 'fix' && of(i)).length
-  const left = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), cover: toFix((i) => i.id === 'cover'), ready: toFix(() => true) }
+  const left = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), cover: toFix((i) => i.id === 'cover'), ready: toFix(() => true), youtube: 0 }
 
   return (
     <div className="sheet">
@@ -59,6 +60,7 @@ function Centre() {
         {step === 'details' && <Details release={release} />}
         {step === 'cover' && <Cover release={release} />}
         {step === 'ready' && <Ready release={release} go={go} />}
+        {step === 'youtube' && <YouTube release={release} go={go} />}
       </main>
     </div>
   )
