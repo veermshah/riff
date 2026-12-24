@@ -118,3 +118,7 @@ export function measureLoudness(channels: Float32Array[], sampleRate: number): L
     truePeak: 20 * Math.log10(Math.max(1e-9, truePeak(channels)))
   }
 }
+
+/** Weighted power of every 0.4 seconds, one reading each tenth of a second, for following loudness through a song. */
+export const powerCurve = (channels: Float32Array[], sampleRate: number): number[] => windowPowers(channels, sampleRate, 4)
+export const powerToLufs = lufs
