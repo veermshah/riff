@@ -2,9 +2,8 @@
 import type { TakeEdits } from '@shared/vocals/edits'
 import type { VoicePart } from '@shared/vocals/parts'
 import { ANALYSIS_VERSION, analyse, autotune, leavesAlone, type Analysis, type TuneContext } from '@shared/vocals/tune'
-import { renderSinging, VOICE_PRESETS, type SungNote } from '@shared/vocals/sing'
 import { makeVoice } from '@shared/vocals/voices'
-import type { TuneSettings, VoiceId } from '@shared/song'
+import type { TuneSettings } from '@shared/song'
 
 /** What to make out of a take. Without `ctx` it is only measured. */
 export interface TuneOrder {
@@ -17,10 +16,8 @@ export interface TuneOrder {
   part?: VoicePart
 }
 
-export type VocalJob =
-  /** The recording comes along only when the worker says it doesn't have it any more. */
-  | ({ id: number; type: 'tune'; sound?: { samples: Float32Array; sampleRate: number; analysis: Analysis | null } } & TuneOrder)
-  | { id: number; type: 'sing'; notes: SungNote[]; sampleRate: number; voice: VoiceId }
+/** The recording comes along only when the worker says it doesn't have it any more. */
+export type VocalJob = { id: number; type: 'tune'; sound?: { samples: Float32Array; sampleRate: number; analysis: Analysis | null } } & TuneOrder
 
 export type VocalReply =
   | { id: number; progress: number }
@@ -34,7 +31,7 @@ const say = (m: VocalReply, transfer: Transferable[] = []) => (self as unknown a
 const known = new Map<string, { samples: Float32Array; sampleRate: number; analysis: Analysis | null }>()
 const KEEP = 3
 
-function tune(job: Extract<VocalJob, { type: 'tune' }>) {
+function tune(job: VocalJob) {
   const sound = job.sound ?? known.get(job.take)
   if (!sound) return say({ id: job.id, need: true })
   known.delete(job.take)
@@ -69,9 +66,7 @@ function tune(job: Extract<VocalJob, { type: 'tune' }>) {
 self.onmessage = (e: MessageEvent<VocalJob>) => {
   const job = e.data
   try {
-    if (job.type === 'tune') return tune(job)
-    const data = renderSinging(job.notes, job.sampleRate, VOICE_PRESETS[job.voice])
-    say({ id: job.id, ok: true, data }, [data.buffer])
+    tune(job)
   } catch (err) {
     say({ id: job.id, ok: false, error: err instanceof Error ? err.message : String(err) })
   }

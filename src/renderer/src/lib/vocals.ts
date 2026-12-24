@@ -1,6 +1,4 @@
 import type { Analysis } from '@shared/vocals/tune'
-import type { SungNote } from '@shared/vocals/sing'
-import type { VoiceId } from '@shared/song'
 import type { StoredAudio } from './audio'
 import { getAudio, getExtra, putExtra } from './audioStore'
 import type { TuneOrder, VocalJob, VocalReply } from './vocalWorker'
@@ -36,7 +34,7 @@ function getWorker(): Worker | null {
   return worker
 }
 
-type Unsent = VocalJob extends infer J ? (J extends VocalJob ? Omit<J, 'id'> : never) : never
+type Unsent = Omit<VocalJob, 'id'>
 
 function post(job: Unsent, transfer: Transferable[] = [], onProgress?: (done: number) => void): Promise<Done> | null {
   const w = getWorker()
@@ -90,11 +88,4 @@ export async function tuneTake(order: Required<Pick<TuneOrder, 'ctx' | 'tune'>> 
 /** The notes in a recording, for showing and editing them. */
 export async function measureTake(take: string, onProgress?: (done: number) => void): Promise<Analysis> {
   return (await run({ take }, onProgress)).analysis!
-}
-
-export async function singScore(notes: SungNote[], sampleRate: number, voice: VoiceId): Promise<Float32Array> {
-  const viaWorker = await post({ type: 'sing', notes, sampleRate, voice })
-  if (viaWorker && 'ok' in viaWorker) return viaWorker.data!
-  const { renderSinging, VOICE_PRESETS } = await import('@shared/vocals/sing')
-  return renderSinging(notes, sampleRate, VOICE_PRESETS[voice])
 }

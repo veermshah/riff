@@ -18,6 +18,11 @@ describe('aiUse', () => {
     expect(aiUse(p)).toEqual({ music: false, vocals: false, lyrics: false, tools: [], text: 'No AI-made parts that Riff knows of.' })
   })
 
+  it('credits the model behind a guide voice, and keeps it when the song is saved', () => {
+    const p = withLane(emptyProject(), take({ kind: 'generated', singer: 'kokoro' }), 'vocal')
+    expect(aiUse(normalizeProject(JSON.parse(JSON.stringify(p))))).toMatchObject({ vocals: true, tools: ['Kokoro'], text: 'AI made a computer voice (Kokoro).' })
+  })
+
   it('names what an AI made', () => {
     let p = creditAi(creditAi({ ...withNotes(emptyProject()), lyrics: 'la la' }, 'notes'), 'lyrics')
     p = withLane(withLane(p, take({ source })), take({ id: 'v2', kind: 'generated' }), 'vocal')

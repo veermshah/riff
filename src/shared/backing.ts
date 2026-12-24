@@ -96,19 +96,21 @@ export function aiUse(p: Project): AiUse {
   const generated = heard.filter((t) => t.source)
   const notes = hasNotes(p)
   const wroteNotes = notes && p.ai?.notes === true
-  const vocals = heard.some((t) => t.kind === 'generated')
+  const sung = heard.filter((t) => t.kind === 'generated')
+  const vocals = sung.length > 0
+  const singer = sung.some((t) => t.singer) ? 'Kokoro' : "Riff's own"
   const lyrics = !p.lyrics.trim() ? false : p.ai?.lyrics ?? 'unknown'
   const tools = [...new Set([
     ...generated.map((t) => t.source!.engine),
     ...(wroteNotes || lyrics === true ? writers(p.ai) : []),
-    ...(vocals ? ["Riff's computer voice"] : [])
+    ...(vocals ? [singer === 'Kokoro' ? singer : "Riff's computer voice"] : [])
   ])]
 
   const made = [
     ...(generated.length ? [`the backing music (${listed([...new Set(generated.map((t) => t.source!.engine))])})`] : []),
     ...(wroteNotes ? [`notes for the instruments (${listed(writers(p.ai))})`] : []),
     ...(lyrics === true ? [`some or all of the lyrics (${listed(writers(p.ai))})`] : []),
-    ...(vocals ? ["a computer voice (Riff's own)"] : [])
+    ...(vocals ? [`a computer voice (${singer})`] : [])
   ]
   const doubt = [...(notes && p.ai?.notes === undefined ? ['the notes'] : []), ...(lyrics === 'unknown' ? ['the lyrics'] : [])]
   const text = [

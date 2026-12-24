@@ -5,7 +5,6 @@ import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
 import type { PlanSongRequest, PlanSongResult } from './planSong'
 import type { ReviewSongRequest, ReviewSongResult } from './review'
-import type { AlignRequest, AlignResult } from './vocals/score'
 import type { ComposeSongRequest, ComposeSongResult } from './songwriter'
 
 export interface ChatTurn {
@@ -35,8 +34,6 @@ export interface AiJobs {
   planSong: [PlanSongRequest, PlanSongResult]
   /** Measurements and lyrics to honest feedback with fixes. */
   reviewSong: [ReviewSongRequest, ReviewSongResult]
-  /** Fit the lyrics to the Vocal melody, syllable by syllable, for the singing voice. */
-  alignLyrics: [AlignRequest, AlignResult]
 }
 export type AiJob = keyof AiJobs
 

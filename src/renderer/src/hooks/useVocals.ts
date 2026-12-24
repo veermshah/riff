@@ -1,17 +1,15 @@
 import { useCallback, useRef, useState } from 'react'
-import * as Tone from 'tone'
 import { DEFAULT_TUNE, type VoiceId } from '@shared/song'
-import { flatten, hearTake, newLane, newTakeId, stepSeconds, totalSteps, type Lane, type Project, type Take } from '@shared/project'
-import { isMelodyPart, vocalMelody } from '@shared/vocals/tune'
-import { VOICE_PRESETS } from '@shared/vocals/sing'
-import { buildScore, guessAlignment, leadInStart, type Syllable } from '@shared/vocals/score'
-import { songFacts } from '@shared/songwriter'
-import { api } from '../lib/api'
-import { getExtra, putAudio, putExtra } from '../lib/audioStore'
+import { hearTake, newLane, newTakeId, stepSeconds, totalSteps, type Lane, type Project, type Take } from '@shared/project'
+import { isMelodyPart } from '@shared/vocals/tune'
+import { singPlan } from '@shared/singPlan'
+import { guideLines } from '@shared/vocals/guide'
+import { putAudio } from '../lib/audioStore'
 import { audioSeconds, type StoredAudio } from '../lib/audio'
-import { singScore } from '../lib/vocals'
+import { Stopped, singLines, voiceName } from '../lib/guideVoice'
 import type { Edit } from './useProject'
 import type { Takes } from './useTakes'
+import { useGuideVoices } from './useGuideVoices'
 import { useTuning } from './useTuning'
 
 interface Args {
@@ -19,11 +17,8 @@ interface Args {
   latest: React.RefObject<Project>
   edit: Edit
   takes: Takes
-  canAskAi: boolean
   flash: (msg: string) => void
 }
-
-export const voiceName = (v: VoiceId) => VOICE_PRESETS[v].label.split(' (')[0]
 
 const laneOf = (p: Project, takeId: string) => p.lanes.find((l) => l.takes.some((t) => t.id === takeId))
 
@@ -32,12 +27,11 @@ const mapLane = (p: Project, laneId: string, fn: (l: Lane) => Lane): Project => 
 const nextTakeName = (lane?: Lane) => `Take ${1 + Math.max(0, ...(lane?.takes ?? []).map((t) => +(/^Take (\d+)$/.exec(t.name)?.[1] ?? 0)))}`
 
 /** Everything that turns singing into takes on the timeline: recording, tuning and generated voices. */
-export function useVocals({ project, latest, edit, takes, canAskAi, flash }: Args) {
+export function useVocals({ project, latest, edit, takes, flash }: Args) {
   /** What is being worked on ('' when idle), and for which take. */
   const [singing, setWork] = useState<{ text: string; take?: string }>({ text: '' })
   const tuning = useTuning({ project, latest, edit, takes, flash })
   const work = singing.text ? singing : tuning.work
-  const job = useRef(0)
 
   /** Put a take on a lane and make it the one you hear over a range. The synth guide melody makes way for the voice. */
   const addTake = useCallback((take: Take, opts: { lane?: string; range?: [number, number]; newLaneName?: string } = {}): string => {
@@ -93,88 +87,75 @@ export function useVocals({ project, latest, edit, takes, canAskAi, flash }: Arg
     return { take, lane: addTake(take, opts), stored }
   }, [addTake, latest, takes, tuning.process])
 
-  /** Sing syllables on the current Vocal melody, into a new take or over an old one. */
-  const singTake = useCallback(async (voice: VoiceId, syllables: Syllable[], existing?: Take) => {
-    const p = latest.current
-    const melody = vocalMelody(flatten(p))
-    const from = leadInStart(melody)
-    const notes = buildScore(melody, syllables, p.bpm, from)
-    if (!notes.length) throw new Error('There was nothing to sing. Check the lyrics and the Vocal track.')
-    const sampleRate = Tone.getContext().sampleRate
-    const audio: StoredAudio = { sampleRate, channels: [await singScore(notes, sampleRate, voice)] }
-    // New sound is always a new take: undo brings back the old one with the sound it had.
-    const id = newTakeId()
-    void putExtra(id, 'score', syllables)
-    await takes.setTake(id, audio)
-    const take: Take = {
-      ...(existing ?? { tune: { ...DEFAULT_TUNE, on: false } }),
-      id, name: existing?.name ?? `${voiceName(voice)} sings`, kind: 'generated', start: from, duration: audioSeconds(audio), places: undefined, voice
-    }
-    if (!existing) return void addTake(take, { newLaneName: `${voiceName(voice)} sings` })
-    edit((cur) => {
-      const lane = laneOf(cur, existing.id)
-      if (!lane) return cur
-      const swapped = { ...lane, takes: lane.takes.map((t) => (t.id === existing.id ? take : t)), clips: lane.clips.filter((c) => c.take !== existing.id) }
-      return mapLane(cur, lane.id, () => hearTake(swapped, id, 0, totalSteps(cur) + 32, stepSeconds(cur.bpm)))
-    })
-  }, [addTake, edit, latest, takes])
+  const voices = useGuideVoices()
+  const { setProblem } = voices
+  const stopper = useRef<AbortController | null>(null)
 
-  const generate = useCallback(async (voice: VoiceId): Promise<boolean> => {
+  /** Sing the lyrics on the melody, into a new take or in place of an old one. */
+  const sing = useCallback(async (voice: VoiceId, synthetic: boolean, existing?: Take): Promise<boolean> => {
     const p = latest.current
-    const melody = vocalMelody(flatten(p))
-    if (!melody.length || !p.lyrics.trim()) return false
-    const mine = ++job.current
-    setWork({ text: 'Fitting your lyrics to the melody…' })
-    let syllables: Syllable[]
-    let note = ''
-    if (canAskAi) {
-      const res = await api.ai('alignLyrics', { lyrics: p.lyrics, melody, song: songFacts(p) })
-      if (mine !== job.current) return false
-      if (res.ok) {
-        syllables = res.syllables
-        note = res.message
-      } else {
-        if (res.error === 'Cancelled.') { setWork({ text: '' }); return false }
-        syllables = guessAlignment(p.lyrics, melody)
-        note = `I couldn't fit the words (${res.error}), so this is a rough guess at them.`
-      }
-    } else {
-      syllables = guessAlignment(p.lyrics, melody)
-      note = 'Sung with a rough guess at the words. Connect an AI in Settings to fit them properly.'
+    const lines = guideLines(p)
+    if (!lines.length) {
+      flash(p.lyrics.trim() ? 'There is no melody to sing yet. Write one on the Vocal track first.' : 'There are no lyrics to sing yet.')
+      return false
     }
-    setWork({ text: 'Singing…' })
+    stopper.current?.abort()
+    const { signal } = (stopper.current = new AbortController())
+    setWork({ text: 'Getting ready to sing…', take: existing?.id })
     try {
-      await singTake(voice, syllables)
-      if (note) flash(note)
+      const { audio, from } = await singLines(lines, voice, {
+        synthetic, signal,
+        onProgress: (done, all, left) => {
+          if (signal.aborted) return
+          const time = left === null || left < 4 ? '' : `, about ${left < 90 ? `${Math.ceil(left / 5) * 5} seconds` : `${Math.round(left / 60)} minutes`} left`
+          setWork({ text: `Singing line ${done + 1} of ${all}${time}…`, take: existing?.id })
+        }
+      })
+      if (signal.aborted) return false
+      // New sound is always a new take: undo brings back the old one with the sound it had.
+      const id = newTakeId()
+      await takes.setTake(id, audio)
+      const name = synthetic ? `${voiceName(voice)} (synthetic)` : `${voiceName(voice)} sings`
+      const take: Take = {
+        id, name, kind: 'generated', start: from / stepSeconds(p.bpm), duration: audioSeconds(audio), voice, tune: { ...DEFAULT_TUNE, on: false }, ...(synthetic ? {} : { singer: 'kokoro' as const })
+      }
+      if (existing) edit((cur) => {
+        const lane = laneOf(cur, existing.id)
+        if (!lane) return cur
+        const swapped = { ...lane, takes: lane.takes.map((t) => (t.id === existing.id ? take : t)), clips: lane.clips.filter((c) => c.take !== existing.id) }
+        return mapLane(cur, lane.id, () => hearTake(swapped, id, 0, totalSteps(cur) + 32, stepSeconds(cur.bpm)))
+      })
+      else addTake(take, { newLaneName: name })
+      const silent = singPlan(p).length - lines.length
+      if (silent > 0) flash(`${silent} ${silent === 1 ? 'line has' : 'lines have'} no melody yet, so ${silent === 1 ? 'it is' : 'they are'} not sung.`)
       return true
     } catch (err) {
-      flash(err instanceof Error ? err.message : String(err))
+      if (signal.aborted || err instanceof Stopped) return false
+      console.error(err)
+      const sorry = 'The voice could not sing on this computer. Close other apps to free up memory, then try again.'
+      if (synthetic) flash(sorry)
+      else setProblem(sorry)
       return false
     } finally {
-      if (mine === job.current) setWork({ text: '' })
+      if (stopper.current?.signal === signal) setWork({ text: '' })
     }
-  }, [canAskAi, flash, latest, singTake])
+  }, [addTake, edit, flash, latest, setProblem, takes])
 
+  const generate = useCallback((voice: VoiceId, synthetic = false) => sing(voice, synthetic), [sing])
+
+  /** The same take again: on the melody and words as they are now, or in another voice. */
   const revoice = useCallback(async (take: Take, voice: VoiceId) => {
-    const p = latest.current
-    const syllables = (await getExtra<Syllable[]>(take.id, 'score')) ?? guessAlignment(p.lyrics, vocalMelody(flatten(p)))
-    setWork({ text: 'Singing…', take: take.id })
-    try {
-      await singTake(voice, syllables, take)
-    } catch (err) {
-      flash(err instanceof Error ? err.message : String(err))
-    } finally {
-      setWork({ text: '' })
-    }
-  }, [flash, latest, singTake])
+    if (voices.ready) return void sing(voice, false, take)
+    if (take.singer) return flash('Download the voices first, at the bottom of this screen.')
+    void sing(voice, true, take)
+  }, [flash, sing, voices.ready])
 
   const cancel = useCallback(() => {
-    job.current++
-    void api.cancelAi('alignLyrics')
+    stopper.current?.abort()
     setWork({ text: '' })
   }, [])
 
-  return { work, addTake, updateTake, retune, keepRecording, generate, revoice, cancel }
+  return { work, addTake, updateTake, retune, keepRecording, generate, revoice, cancel, voices }
 }
 
 export type Vocals = ReturnType<typeof useVocals>

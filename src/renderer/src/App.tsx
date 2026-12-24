@@ -87,7 +87,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [working, setWorking] = useState('')
   const job = useRef<Job | null>(null)
 
-  const vocals = useVocals({ project, latest, edit, takes, canAskAi: !!settings.ai, flash })
+  const vocals = useVocals({ project, latest, edit, takes, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
   const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
