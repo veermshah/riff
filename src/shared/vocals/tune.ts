@@ -257,14 +257,26 @@ export const leavesAlone = (tune: TuneSettings, edits?: TakeEdits) => {
   return !byHand && (!tune.on || (tune.strength <= 0 && fullTune(tune).vibrato === 1 && !fullTune(tune).formant))
 }
 
+export interface TunePlan {
+  notes: TunedNote[]
+  /** Semitones to add per frame of the pitch track. */
+  curve: Float32Array
+  /** The settings that count: with autotune off only the notes changed by hand move. */
+  used: TuneSettings
+}
+
+/** What will happen to a take, before any sound is made. */
+export function planTune(singing: Singing, ctx: TuneContext, tune: TuneSettings, edits?: TakeEdits): TunePlan {
+  const used: TuneSettings = tune.on ? tune : { ...tune, strength: 0, vibrato: 1, formant: 0, humanize: 1 }
+  const notes = tuneNotes(singing, ctx, used, edits)
+  return { notes, curve: shiftCurve(singing, notes, used, scaleOf(ctx, used)), used }
+}
+
 /** Autotune a mono take. Returns the corrected audio, exactly as long. */
 export function autotune(x: Float32Array, ctx: TuneContext, tune: TuneSettings, edits?: TakeEdits, known?: Analysis, onProgress?: (done: number) => void): Float32Array {
   if (leavesAlone(tune, edits)) return x
   const a = known ?? analyse(x, ctx.sampleRate, onProgress && ((d) => onProgress(d * 0.7)))
-  // With autotune off only the notes changed by hand move.
-  const used: TuneSettings = tune.on ? tune : { ...tune, strength: 0, vibrato: 1, formant: 0, humanize: 1 }
-  const notes = tuneNotes(a.singing, ctx, used, edits)
-  const curve = shiftCurve(a.singing, notes, used, scaleOf(ctx, used))
+  const { curve, used } = planTune(a.singing, ctx, tune, edits)
   return layOut(x, ctx.sampleRate, a.pulses, {
     shift: curveAt(a.singing, curve), formant: fullTune(used).formant, onProgress: onProgress && ((d) => onProgress(known ? d : 0.7 + d * 0.3))
   })

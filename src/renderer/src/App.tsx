@@ -261,7 +261,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   }
 
   const studio: Studio = {
-    project, latest, edit, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    project, latest, edit, history, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
       if (settings.hasApiKey) return run()
       retry.current = run

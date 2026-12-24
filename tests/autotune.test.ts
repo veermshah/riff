@@ -3,6 +3,7 @@ import { detectPitch, hzToMidi } from '@shared/vocals/pitch'
 import { DEFAULT_TUNE, normalizeTune, type TuneSettings } from '@shared/song'
 import { editNote, editedNotes, joinNotes, normalizeEdits, splitNote } from '@shared/vocals/edits'
 import { findNotes, measureNote } from '@shared/vocals/notes'
+import { takeClock } from '@shared/vocals/takeClock'
 import { TUNE_PRESETS, analyse, autotune, presetOf, tuneNotes, type TuneContext, type TunePreset } from '@shared/vocals/tune'
 import { MAN, WOMAN, sing, type Sung, type TestNote } from './helpers/voice'
 
@@ -228,5 +229,19 @@ describe('changes to single notes', () => {
     expect(normalizeEdits({ cuts: [2, 1, 'x', -4], joins: [], notes: [{ at: 1 }, { at: 1, pitch: 900 }, null] })).toEqual({ cuts: [1, 2], notes: [{ at: 1, pitch: 120 }] })
     expect(normalizeEdits({})).toBeUndefined()
     expect(normalizeEdits('no')).toBeUndefined()
+  })
+})
+
+describe('where a take sits in the song', () => {
+  const take = { id: 'a', name: 'a', kind: 'recorded' as const, start: 16, duration: 8, tune: DEFAULT_TUNE }
+  it('reads times off the bars, also when its pieces were moved apart', () => {
+    const whole = takeClock(take, 0.125)
+    expect(whole.stepAt(1)).toBe(24)
+    expect(whole.marks(16).map((m) => m.time)).toEqual([0, 2, 4, 6, 8])
+    const apart = takeClock({ ...take, places: [{ start: 0, offset: 4, length: 4 }, { start: 64, offset: 0, length: 3 }] }, 0.125)
+    expect(apart.stepAt(5)).toBe(8)
+    expect(apart.stepAt(1)).toBe(72)
+    expect(apart.placed(3.5)).toBe(false)
+    expect(apart.stepAt(3.2)).toBeCloseTo(89.6)
   })
 })

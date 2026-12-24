@@ -1,0 +1,55 @@
+/* The notes of a take on a piano grid. Fills the window: precise work needs room. */
+.pitch-editor {
+  --ground: var(--paper); --ink: var(--blue); --text: #07558e; --soft: #3d6f94; --hair: rgba(10, 109, 179, 0.45); --tint: rgba(10, 109, 179, 0.1);
+  width: calc(100vw - 28px); height: calc(100dvh - 28px); max-width: none; max-height: none; padding: 0; overflow: hidden;
+  background: var(--paper) url('../assets/paper.webp'); color: var(--text); border: 2px solid var(--blue); border-radius: 9px;
+}
+.pitch-editor[open] { display: flex; flex-direction: column; }
+.pitch-editor::backdrop { background: radial-gradient(circle, #0a6db3 2px, transparent 2.5px) 0 0 / 9px 9px, rgba(243, 239, 230, 0.78); }
+.pe-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 10px 14px; }
+.pe-work { font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.pe-zoom input { width: 74px; }
+.pe-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template: 30px minmax(0, 1fr) / 58px minmax(0, 1fr); padding-left: 10px; }
+.pe-ruler { grid-area: 1 / 2; display: block; cursor: pointer; }
+.pe-keys { grid-area: 2 / 1; display: block; }
+.pe-scroll { grid-area: 2 / 2; overflow: auto; background: var(--blue); overscroll-behavior: contain; }
+.pe-space { position: relative; cursor: text; }
+.pe-grid { position: sticky; left: 0; top: 0; display: block; pointer-events: none; }
+.pe-note { position: absolute; min-height: 0; padding: 0; border: none; border-radius: 6px; background: none; cursor: ns-resize; touch-action: pan-x; }
+.pe-note:hover:not(:disabled) { background: rgba(243, 239, 230, 0.2); }
+.pe-note:active:not(:disabled) { transform: none; }
+.pe-note:focus-visible { outline: 2.5px solid var(--paper); outline-offset: 5px; }
+.pe-space .playhead { background: var(--paper); left: -1px; }
+.pe-wait { grid-area: 2 / 2; place-self: center; margin: 0; padding: 12px 18px 10px; background: var(--paper); border-radius: 7px; font-weight: 700; }
+.pe-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; padding: 10px 14px 12px; }
+.pe-what { display: flex; align-items: center; gap: 12px; min-width: 300px; flex: 1 1 340px; }
+.pe-what strong { font: 28px/1.1 var(--display); color: var(--purple); min-width: 62px; font-weight: 400; }
+.pe-what span { font-size: 13px; }
+.pe-tools, .pe-dials, .pe-walk { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.pe-dials { gap: 16px; }
+.pe-dials label { display: flex; align-items: center; gap: 8px; }
+.pe-dials input { width: 100px; }
+.pe-walk { flex-wrap: nowrap; }
+.pe-foot .toggle { height: 32px; padding: 5px 12px 3px; }
+.pe-foot .toggle.on, .pe-foot .toggle.on:hover:not(:disabled) { background: var(--blue); border-color: var(--blue); color: var(--paper); }
+.pe-hint { margin: 0; flex: 1 1 340px; }
+.pe-legend { margin: 0; flex: 1 0 100%; font-size: 13px; color: var(--soft); }
+.pe-legend i { display: inline-block; width: 18px; height: 4px; margin: 0 5px 3px 12px; border-radius: 2px; background: var(--yellow); }
+.pe-legend i:first-child { margin-left: 0; }
+.pe-legend .tuned { background: var(--purple); }
+.pe-legend .mine { height: 10px; margin-bottom: 0; outline: 1px solid var(--overprint); }
+
+@media (max-width: 760px) {
+  .pitch-editor { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+  .pe-bar { padding: 8px; gap: 7px 8px; }
+  .pe-zoom span { display: none; }
+  .pe-bar button:not(.play), .pe-foot button { min-height: 40px; }
+  .pe-bar .check { font-size: 13px; }
+  .pe-body { padding-left: 4px; }
+  .pe-foot { padding: 8px; gap: 8px; }
+  .pe-what { min-width: 0; flex: 1 1 100%; }
+  .pe-dials { flex: 1 1 100%; }
+  .pe-dials label { flex: 1; }
+  .pe-dials input { width: 100%; min-width: 0; }
+  .pe-legend { display: none; }
+}
