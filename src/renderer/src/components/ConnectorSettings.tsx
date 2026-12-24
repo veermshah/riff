@@ -40,12 +40,12 @@ export function ConnectorSettings() {
   return (
     <section>
       <h3>Let your Claude app write into Riff</h3>
-      <p>Already pay for Claude? Turn this on, then ask Claude for lyrics, a melody or a whole section in its own window, and it lands in the song you have open here.</p>
+      <p>Anthropic doesn't let other apps offer “Log in with Claude”, so this works the other way round. Turn it on, then ask your own Claude app for lyrics, a melody or a whole section, and it lands in the song you have open here.</p>
       <details className="fold">
         <summary>What it can and can't do</summary>
         <p>It can read the open song, your song list and your notebook. It can write lyrics, a plan, new instruments and notes, and change the title, tempo and key. You can undo everything it does.</p>
         <p>It can't hear your recordings or change parts you played yourself. Riff's own buttons for writing still need ChatGPT or a key.</p>
-        <p>There is no “Log in with Claude” button because Anthropic doesn't let other apps offer one. This way your Claude app does the work, signed in as you, and Riff never sees your account.</p>
+        <p>Your Claude app stays signed in as you. Riff never sees your account.</p>
       </details>
       {status?.on ? (
         <>

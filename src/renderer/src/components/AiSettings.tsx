@@ -135,7 +135,7 @@ function ChatGptSettings({ settings, onChange, onConnected }: Omit<Props, 'setup
         </>
       ) : (
         <>
-          <p>Riff writes songs and lyrics with the ChatGPT plan you already have. There is nothing extra to pay to Riff, and no key to copy.</p>
+          <p>Riff writes songs and lyrics with the ChatGPT plan you already have. Riff itself costs nothing, and there is no key to copy.</p>
           {saved.map((a) => (
             <div className="setup-row" key={a.id}>
               {button(a)}

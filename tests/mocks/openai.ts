@@ -22,7 +22,7 @@ export type Answer =
 
 /** Any JSON that fits a schema, for when nobody said what to answer. */
 export function sample(schema: Record<string, unknown>): unknown {
-  if (Array.isArray(schema.enum)) return schema.enum[0]
+  if (Array.isArray(schema.enum)) return schema.enum.includes('keys') ? 'keys' : schema.enum[0]
   if (schema.type === 'object') return Object.fromEntries(Object.entries((schema.properties ?? {}) as Record<string, Record<string, unknown>>).map(([k, v]) => [k, sample(v)]))
   if (schema.type === 'array') return [sample(schema.items as Record<string, unknown>)]
   if (schema.type === 'integer') return 4
