@@ -106,7 +106,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
             />
           ))}
           {take?.kind === 'recorded' && (
-            <div className="setup-row">
+            <div className="vocal-settings">
               <span>Timing of {take.name}</span>
               <div className="seg">
                 <button onClick={(e) => mapLane((l) => slipTake(l, take.id, e.shiftKey ? -0.001 : -NUDGE, stepSec))} title="Move this take 5 ms earlier. With Shift: 1 ms">Earlier</button>
