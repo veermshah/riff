@@ -18,12 +18,14 @@ import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
 import { useBacking } from './hooks/useBacking'
 import { progressText, useComposer } from './hooks/useComposer'
 import { StudioContext, type Studio, type Tab } from './hooks/studio'
+import { useConnector } from './hooks/useConnector'
 import { useKeys } from './hooks/useKeys'
 import { usePlayer } from './hooks/usePlayer'
 import { useProject } from './hooks/useProject'
 import { useRecorder } from './hooks/useRecorder'
 import { useTakes } from './hooks/useTakes'
 import { useVocals } from './hooks/useVocals'
+import { AiStatus } from './components/AiStatus'
 import { ArrangeTab, newPart } from './components/ArrangeTab'
 import { AudioSetup } from './components/AudioSetup'
 import { Cassette } from './components/Cassette'
@@ -87,6 +89,8 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
   const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
+
+  useConnector({ latest, edit, recording: recorder.busy, elsewhere, flash })
 
   const composer = useComposer({
     latest, edit, turns, setTurns, settings, whenIdle: recorder.whenIdle,
@@ -345,6 +349,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
               onSend={ask}
               onCancel={composer.cancel}
             />
+            <AiStatus />
           </div>
         )}
         <div className="main-col">

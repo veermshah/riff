@@ -16,6 +16,8 @@ interface Stored {
   /** Which AI to use when more than one is connected. */
   ai?: AiProvider
   chatgptModel?: string
+  /** Let the musician's own Claude app or Codex change the open song. */
+  connector?: boolean
 }
 
 /** Used until OpenAI has said which models the account has. */
@@ -44,6 +46,9 @@ function apiKey(): string | null {
   }
   return process.env.ANTHROPIC_API_KEY || null
 }
+
+export const connectorWanted = () => load().connector === true
+export const wantConnector = (on: boolean) => save({ ...load(), connector: on })
 
 export function publicSettings(): Settings {
   const s = load()

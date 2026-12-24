@@ -7,6 +7,7 @@ import type { AiJob, AiJobs, FileKind, PickedFile, SettingsPatch } from '@shared
 import { aiAuth, publicSettings, updateSettings } from './settings'
 import './backing'
 import './chatgpt'
+import './mcp'
 
 // ---------------------------------------------------------------------------
 // Window

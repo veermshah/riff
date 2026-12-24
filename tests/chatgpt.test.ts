@@ -21,8 +21,10 @@ let pages: { status: number; html: string }[] = []
 
 /** Follow the sign-in page back to Riff, as a browser would. */
 const follow = async (url: string) => {
+  // A page from the test before may still be on its way.
+  const mine = pages
   const res = await fetch(url)
-  pages.push({ status: res.status, html: await res.text() })
+  mine.push({ status: res.status, html: await res.text() })
 }
 /** Start afresh, as when the app is opened again: same files, new memory. */
 const reopen = async () => {
