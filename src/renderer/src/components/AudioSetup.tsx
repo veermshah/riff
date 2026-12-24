@@ -3,6 +3,7 @@ import type { AudioSettings } from '../hooks/useAudioPrefs'
 import type { Recorder } from '../hooks/useRecorder'
 import { canPickOutput, latencyKey, type AudioPrefs } from '../lib/audioDevices'
 import { testLatency, testRoom, testSpeakers } from '../lib/soundcheck'
+import { HearYourself } from './HearYourself'
 import { CloseIcon } from './Icons'
 import { Meter } from './Meter'
 
@@ -172,13 +173,7 @@ export function AudioSetup({ audio, recorder, onClose }: Props) {
             <Level label="Click" value={prefs.clickVolume} onChange={(clickVolume) => change({ clickVolume })} />
             <Level label="Your voice" value={prefs.voiceVolume} disabled={!prefs.monitor || prefs.listening === 'speakers'} onChange={(voiceVolume) => change({ voiceVolume })} />
           </div>
-          <label className="check">
-            <input type="checkbox" checked={prefs.monitor && prefs.listening === 'headphones'} disabled={prefs.listening === 'speakers'} onChange={(e) => change({ monitor: e.target.checked })} />
-            Hear yourself through Riff
-          </label>
-          {prefs.listening === 'headphones' && (
-            <small>If your interface has a “direct monitor” switch, use that instead and leave this off. It has no delay at all.</small>
-          )}
+          <HearYourself audio={audio} recorder={recorder} />
         </section>
       </div>
     </div>

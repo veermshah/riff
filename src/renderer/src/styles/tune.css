@@ -23,3 +23,12 @@
   .tune-grid { grid-template-columns: 1fr 1fr; }
   .voice-group { width: 100%; justify-content: space-between; }
 }
+
+/* Hearing yourself while you sing */
+.hear { display: flex; flex-direction: column; gap: 6px; }
+.hear-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.hear small { max-width: 74ch; font-size: 13px; color: var(--soft); }
+.hear small.late { color: var(--red); }
+.hear.compact small { max-width: 120ch; }
+.rec-hear { padding: 8px 20px 0; }
+@media (max-width: 760px) { .rec-hear { padding-inline: 14px; } }
