@@ -22,5 +22,5 @@ export const CAST: Record<VoiceId, Singer> = {
 /** Whole octaves that bring a song closest to where a voice is comfortable. The same for every line. */
 export function octaveFor(lines: GuideLine[], voice: VoiceId): number {
   const all = lines.flatMap((l) => l.flatMap((w) => w.syllables.flatMap((s) => s.map((n) => n.midi)))).sort((a, b) => a - b)
-  return all.length ? 12 * Math.round((CAST[voice].home - all[all.length >> 1]) / 12) : 0
+  return all.length ? 12 * Math.round((CAST[voice].home - all[all.length >> 1]) / 12) || 0 : 0
 }

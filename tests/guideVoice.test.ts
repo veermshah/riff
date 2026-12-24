@@ -6,6 +6,10 @@ import { emptyProject, type Project } from '@shared/project'
 import { singPlan } from '@shared/singPlan'
 import { guideLines, scoreOf } from '@shared/vocals/guide'
 import { Pronouncer, pack } from '@shared/vocals/pronounce'
+import { VOICE_RATE, breaths, melodyOf, singPhrase, spell, type ScoreSyllable, type Speaker } from '@shared/vocals/singer'
+import { octaveFor } from '@shared/vocals/cast'
+import { detectPitch } from '@shared/vocals/pitch'
+import { findNotes, measureNote } from '@shared/vocals/notes'
 
 const words = new Pronouncer(gunzipSync(readFileSync('src/renderer/src/assets/words.bin')).toString('latin1'))
 const spoken = (w: string) => words.say(w).map((s) => s.phonemes.join(' ') + (s.stress || '')).join(' | ')
@@ -105,5 +109,79 @@ describe('carving a model', () => {
   it('refuses names the model does not have, and damaged files', () => {
     expect(() => carve(model, [v('nothing')], [v('sound')])).toThrow('no use for nothing')
     expect(() => carve(model.slice(0, 40), [v('words')], [v('sound')])).toThrow('damaged')
+  })
+})
+
+const VOWEL_IDS = new Set([24, 25, 31, 39, 41, 51, 63, 69, 72, 76, 83, 86, 87, 102, 135, 138, 156, 157])
+
+/** Speaks every plan as buzzing vowels and hissing consonants, and like the real model a little ahead of it, never quite evenly. */
+const mumbler: Speaker = {
+  async plan(ids, _style, speed, steps) {
+    const durations = Float32Array.from(ids, (id) => (VOWEL_IDS.has(id) ? 3 : 2.4) / speed)
+    const n = 2 * (steps ?? ids.map(() => 1)).reduce((a, b) => a + b, 0)
+    return { durations, f0: new Float32Array(n).fill(180), energy: new Float32Array(n).fill(5) }
+  },
+  async speak(ids, _style, steps, f0) {
+    const total = steps.reduce((a, b) => a + b, 0)
+    const out = new Float32Array(total * 600)
+    let at = 0, phase = 0
+    ids.forEach((id, i) => {
+      const from = at * 600 - Math.round((0.03 + 0.012 * Math.sin(i * 2.4)) * VOICE_RATE)
+      at += steps[i]
+      const open = VOWEL_IDS.has(id)
+      for (let j = Math.max(0, from); j < Math.min(out.length, from + steps[i] * 600 + 600); j++) {
+        phase += f0[Math.min(f0.length - 1, Math.floor(j / 300))] / VOICE_RATE
+        let v = 0
+        if (open) for (let h = 1; h < 9; h++) v += Math.sin(2 * Math.PI * h * phase) / (2 + Math.abs(h - 3))
+        out[j] = id === 0 || id === 3 || id === 16 ? 0 : open ? 0.3 * v : 0.004 * Math.sin(j * j)
+      }
+    })
+    return out
+  }
+}
+
+describe('singing a phrase', () => {
+  const at = (text: string, times: [number, number, number][]): ScoreSyllable[] => scoreOf(text.split(' ').map((w) => ({ text: w, syllables: words.say(w).map(() => times.shift()!).map(([midi, from, to]) => [{ midi, from, to }]) })), words)
+  const phrase = at('keep the city burning so', [[62, 1, 1.4], [64, 1.4, 1.8], [65, 1.8, 2], [64, 2, 2.6], [62, 2.6, 2.9], [60, 2.9, 3.3], [57, 3.3, 4.6]])
+  const voice = { style: new Float32Array(256), shift: 0, vibrato: 25 }
+
+  it('starts every vowel within 20 ms of its note, and holds it there on pitch', async () => {
+    const { from, audio } = await singPhrase(mumbler, phrase, voice)
+    // Loudness every 2 ms: the vowels are far louder than the hiss between them.
+    const loud = Array.from({ length: Math.floor(audio.length / 48) }, (_, i) => Math.hypot(...audio.slice(i * 48, i * 48 + 48)))
+    for (const s of phrase) {
+      const due = Math.round(((s.notes[0].from - from) * VOICE_RATE) / 48)
+      let start = due + 25
+      while (start > 0 && loud[start - 1] > 0.12) start--
+      expect(Math.abs(start - due) * 2).toBeLessThanOrEqual(20)
+    }
+    const heard = findNotes(detectPitch(audio, VOICE_RATE))
+    for (const s of phrase) {
+      const [n] = s.notes
+      expect(Math.abs(measureNote(heard, n.from - from + 0.07, n.to - from - 0.09).pitch - n.midi)).toBeLessThan(0.1)
+    }
+    // The last note lasts, and nothing of the helper words after it is left.
+    const end = (loud.length - [...loud].reverse().findIndex((v) => v > 0.12)) * 0.002 + from
+    expect(Math.abs(end - 4.6)).toBeLessThan(0.12)
+  })
+
+  it('breathes at rests between words, and spells stress and small words the way the model learned them', () => {
+    const rested = at('hold on tonight', [[60, 0, 1], [60, 1, 1.5], [62, 2, 2.4], [64, 2.4, 3]])
+    expect(breaths(rested).map((b) => b.length)).toEqual([2, 2])
+    const ids = spell(at('the love', [[60, 0, 1], [60, 1, 2]])).filter((t) => t.syllable >= 0).map((t) => t.id)
+    expect(ids).toEqual([81, 83, 16, 54, 156, 138, 64])
+  })
+
+  it('slides like a person, or steps like a robot', () => {
+    const two = at('la la', [[60, 0, 1], [67, 1, 2]])
+    const person = melodyOf(two, voice).sung, robot = melodyOf(two, { ...voice, robot: true }).sung
+    expect(person(0.98)).toBeGreaterThan(60.5)
+    expect(person(0.98)).toBeLessThan(66.5)
+    expect([robot(0.98), robot(1.02), robot(1.7)]).toEqual([60, 67, 67])
+  })
+
+  it('moves a song by whole octaves into the range of the voice', () => {
+    const line = (midi: number) => [[{ text: 'la', syllables: [[{ midi, from: 0, to: 1 }]] }]]
+    expect([octaveFor(line(64), 'aria'), octaveFor(line(64), 'leo'), octaveFor(line(48), 'aria')]).toEqual([0, -12, 12])
   })
 })
