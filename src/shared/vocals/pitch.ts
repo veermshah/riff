@@ -234,10 +234,13 @@ function tidy(lag: Float32Array, hop: number) {
     for (let j = i; j < end; j++) lag[j] = lag[i - 1] + ((lag[end] - lag[i - 1]) * (j - i + 1)) / (end - i + 1)
   }
   const least = Math.ceil(0.03 / hop)
+  const usual = Float32Array.from(lag.filter((v) => v > 0)).sort()
+  const typical = usual[usual.length >> 1]
   for (let i = 0; i < n;) {
     let j = i
     while (j < n && !!lag[j] === !!lag[i]) j++
-    if (lag[i] && j - i < least) lag.fill(0, i, j)
+    // A whistling s, far from everything sung, is no note either.
+    if (lag[i] && (j - i < least || (j - i < 4 * least && Math.abs(Math.log2(lag[(i + j) >> 1] / typical)) > 1.4))) lag.fill(0, i, j)
     i = j
   }
 }
