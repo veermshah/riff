@@ -212,6 +212,29 @@ describe('deleting here', () => {
   })
 })
 
+describe('a row that holds no song or note', () => {
+  it('leaves what is here alone and says so', async () => {
+    const s = server()
+    await save()
+    const n = newNote('a line')
+    await notebook.saveNote(n)
+    await s.sync()
+    const bad: (Record<string, unknown>)[] = [{ v: 1 }, { v: 1, project: null }, { v: 1, project: {} }, { v: 1, project: { sections: 'x' } }, { v: 1, project: { sections: [] } }, { v: 1, project: 'text' }]
+    for (const data of bad) {
+      s.elsewhere('songs', 's1', data)
+      s.elsewhere('notes', n.id, { v: 1, note: { id: n.id } })
+      const report = await s.sync()
+      expect(report.problems.map((p) => [p.table, p.kind]), JSON.stringify(data)).toEqual([['songs', 'newer'], ['notes', 'newer']])
+      expect((await library.loadSong('s1'))!.project.title).toBe('Late Night Tape')
+      expect((await notebook.listNotes())[0].text).toBe('a line')
+    }
+    // Nor is it overwritten by what changes here.
+    await library.saveSong({ project: { ...song(), title: 'Changed here' }, turns: [], updatedAt: 3 })
+    await s.sync()
+    expect(s.tables.songs.get('s1')!.data).toEqual(bad.at(-1))
+  })
+})
+
 describe('a song from another computer', () => {
   it('knows who has the recordings, and one from a newer Riff is left alone', async () => {
     const s = server()

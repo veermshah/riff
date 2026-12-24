@@ -153,7 +153,7 @@ const SAY: Record<SyncTrouble, string> = {
   server: 'Your account is having trouble right now. Riff keeps trying.',
   storage: "Riff can't store songs on this computer, so syncing stopped. Free up some space, then sync again.",
   'too-big': 'Too big to sync. It stays on this computer. Save a project file to move it.',
-  newer: 'Changed with a newer Riff. Update Riff on this computer to get it.'
+  newer: "This computer's Riff can't read the version in your account. Update Riff here if another computer has a newer one. What is on this computer stays as it is."
 }
 
 let running: Promise<void> | null = null

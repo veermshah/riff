@@ -83,7 +83,7 @@ export interface Collection<T> {
   pack(item: T): Promise<Parcel> | Parcel
   /** The part of an item that makes it a different version when it changes. */
   content(item: T): unknown
-  /** Read what another computer sent; null when it takes a newer Riff to understand. */
+  /** Read what another computer sent; null when this Riff can't make sense of it. */
   unpack(row: Row, here: T | null): T | null
   /** Swap in another version (null deletes), but only while `same` says it is still what we saw. */
   replace(id: string, same: (now: T | null) => boolean, next: T | null, from: Row): Promise<Outcome>

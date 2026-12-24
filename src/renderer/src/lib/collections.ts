@@ -40,7 +40,12 @@ export const setOpenSong = (song: OpenSong) => {
   return () => { if (open === song) open = null }
 }
 
-const asRead = (r: Record<string, unknown>, format = r.v) => typeof format === 'number' && format <= FORMAT
+/** What a row says it holds, if this Riff can read it. */
+const contents = (data: Record<string, unknown> | null, what: 'project' | 'note'): Record<string, unknown> | null => {
+  if (typeof data?.v !== 'number' || data.v > FORMAT) return null
+  const c = data[what]
+  return c && typeof c === 'object' && !Array.isArray(c) ? (c as Record<string, unknown>) : null
+}
 
 /** Remember where recordings are, unless that is known already. */
 function learnHomes(found: Record<string, unknown>) {
@@ -98,10 +103,11 @@ export function songs(account: string): Collection<SongRecord> {
     },
     content: (r) => r.project,
     unpack(row, here) {
-      const d = row.data!
-      if (!asRead(d)) return null
-      learnHomes((d.takes ?? {}) as Record<string, unknown>)
-      return { project: { ...normalizeProject(d.project), id: row.id }, turns: here?.turns ?? [], updatedAt: row.updatedAt }
+      const p = contents(row.data, 'project')
+      // Anything can be made into an empty song, and that must not take the place of a real one.
+      if (!Array.isArray(p?.sections) || !p.sections.length) return null
+      learnHomes((row.data!.takes ?? {}) as Record<string, unknown>)
+      return { project: { ...normalizeProject(p), id: row.id }, turns: here?.turns ?? [], updatedAt: row.updatedAt }
     },
     async replace(id, same, next, from) {
       if (open?.id === id) {
@@ -166,9 +172,8 @@ export function notes(account: string): Collection<IdeaNote> {
     // When it was last touched is no reason to keep two of them.
     content: ({ updatedAt: _u, ...n }) => n,
     unpack(row) {
-      const d = row.data!
-      const n = asRead(d) ? normalizeNote(d.note) : null
-      if (n && typeof d.memo === 'string') learnHomes({ [row.id]: d.memo })
+      const n = normalizeNote(contents(row.data, 'note'))
+      if (n) learnHomes({ [row.id]: row.data!.memo })
       return n && { ...n, id: row.id }
     },
     async replace(id, same, next, from) {
