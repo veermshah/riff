@@ -125,7 +125,7 @@ export function describeForReview(p: Project, f: Facts): string {
   const sections = layout(p).map((l, i) => {
     const m = f.sections.find((s) => s.slot === l.slot.id)
     const same = seen.get(l.section.id)
-    seen.set(l.section.id, `S${i + 1}`)
+    if (!same) seen.set(l.section.id, `S${i + 1}`)
     const playing = p.parts.filter((x) => !x.muted && !p.bandMuted && l.section.notes[x.id]?.length).map((x) => x.name)
     return [
       `S${i + 1} "${l.section.name}": ${clock(l.from * step)}, bars ${barOf(l.from)} to ${barOf(l.to - 1)}`,

@@ -1,0 +1,59 @@
+/* Feedback works on paper and on the blue plate alike, so it only uses the inks of whatever it is printed on. */
+.feedback { display: flex; flex-direction: column; gap: 20px; padding-top: 18px; border-top: 2px dashed var(--hair); user-select: text; }
+.feedback :is(p, h2, h3, h4, ul, ol, dl, dd, figure) { margin: 0; padding: 0; }
+.feedback p { max-width: 74ch; }
+.feedback h3 { font-size: 20px; line-height: 1.2; margin-bottom: 8px; }
+.feedback .link { padding: 0 0 0 6px; }
+.fb-head { display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap; }
+.fb-head h2 { font-size: 26px; }
+.fb-head p { flex: 1 1 380px; }
+.fb-busy { display: flex; align-items: center; gap: 9px; }
+.fb-trouble { padding: 8px 12px; border: 1.5px solid var(--ink); border-left-width: 7px; border-radius: 7px; }
+.fb-note { color: var(--soft); }
+
+.fb-review { display: flex; flex-direction: column; gap: 22px; }
+.feedback .fb-message { font-size: 17px; line-height: 1.5; }
+.feedback .fb-works { list-style: none; display: flex; flex-direction: column; gap: 9px; max-width: 78ch; }
+.fb-works li { padding-left: 14px; border-left: 5px solid var(--yellow); }
+.feedback .fb-points { list-style: none; counter-reset: point; }
+.feedback .fb-points > li { counter-increment: point; position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px 0 15px 46px; border-top: 1.5px dashed var(--hair); }
+.fb-points > li::before { content: counter(point); position: absolute; left: 2px; top: 9px; font: 30px/1.2 var(--display); color: var(--soft); }
+.feedback h4 { font: 700 16px/1.35 var(--type); color: var(--text); }
+.fb-lines { display: flex; flex-direction: column; gap: 6px; }
+.fb-lines dt { color: var(--soft); text-decoration: line-through; }
+.fb-lines .draft-line { display: inline; padding: 1px 7px 0; background: #ffb3dc; }
+.fb-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.fb-actions button:not(.link) { min-height: 30px; padding: 4px 11px 2px; font-size: 13px; white-space: normal; text-align: left; }
+.fb-actions .ico { width: 13px; height: 13px; }
+.feedback .fb-actions .fb-fix { background: var(--pink); border-color: var(--pink); color: var(--overprint); }
+.feedback .fb-actions .fb-fix:hover:not(:disabled) { background: #ff7cc6; }
+.fb-done { font-weight: 700; }
+
+.fb-energy figcaption { margin-bottom: 8px; }
+.fb-bars { display: flex; gap: 2px; overflow-x: auto; padding: 3px; margin: -3px; }
+.fb-bars button { flex: 1 1 0; min-width: 58px; flex-direction: column; align-items: stretch; gap: 1px; padding: 0; border: none; border-radius: 3px; font-size: 13px; }
+.fb-bar-box { display: flex; align-items: flex-end; height: 74px; border-bottom: 1.5px solid var(--ink); }
+.fb-bar { flex: 1; background: #dcd6c8; }
+.fb-bar.chorus { background: var(--pink); }
+.fb-bar.pre-chorus { background: #ff9fd3; }
+.fb-bar.verse { background: #a9cce4; }
+.fb-bar:is(.bridge, .break) { background: var(--yellow); }
+.fb-bar:is(.intro, .outro) { background: #d9d2ea; }
+.fb-bar-name { overflow: hidden; text-overflow: ellipsis; padding-top: 3px; text-align: left; }
+.fb-bar-voice { min-height: 18px; text-align: left; font-weight: 400; }
+
+.fb-topics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 26px 36px; align-items: start; }
+.fb-topics ul { list-style: none; }
+.feedback .fb-row { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 2px 13px; border-left: 5px solid var(--hair); }
+.fb-row + .fb-row { margin-top: 13px; }
+.feedback .fb-row.fix { border-left-color: var(--pink); }
+.feedback .fb-row.good { border-left-color: var(--yellow); }
+.feedback .fb-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; color: var(--soft); }
+.fb-legend span { width: 5px; height: 15px; background: var(--hair); }
+.fb-legend span + span, .fb-legend .fix, .fb-legend .note { margin-left: 11px; }
+.fb-legend .good { background: var(--yellow); }
+.fb-legend .fix { background: var(--pink); }
+@media (max-width: 760px) {
+  .feedback .fb-points > li { padding-left: 36px; }
+  .fb-head button { width: 100%; }
+}

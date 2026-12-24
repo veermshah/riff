@@ -15,6 +15,11 @@ let kept: Check | null = null
 
 const HEARD = ['bpm', 'swing', 'sections', 'slots', 'parts', 'lanes', 'bandMuted', 'master'] as const
 
+/** The last check, if it still holds for this song. */
+export const keptCheck = (song: Project) => (kept?.song.id === song.id && HEARD.every((k) => kept!.song[k] === song[k]) ? kept : null)
+/** Feedback measures the same things, so what it finds counts as a check. */
+export const keepCheck = (c: Check) => { kept = c }
+
 /** Measure the whole song and what mastering does to it. */
 export function useMixCheck() {
   const { project, latest, takes, work } = useStudio()
