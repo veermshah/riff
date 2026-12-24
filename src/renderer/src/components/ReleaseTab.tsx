@@ -5,12 +5,14 @@ import { useRelease } from '../hooks/useRelease'
 import { Cover } from './release/Cover'
 import { Details } from './release/Details'
 import { Ready } from './release/Ready'
+import { SoundCloud } from './release/SoundCloud'
+import { Stores } from './release/Stores'
 import { YouTube } from './release/YouTube'
-import { longDate, Picture } from './release/bits'
+import { longDate, Out, Picture } from './release/bits'
 import '../styles/release.css'
 
-type Step = 'details' | 'cover' | 'ready' | 'youtube'
-const STEPS: [Step, string][] = [['details', 'Details'], ['cover', 'Cover'], ['ready', 'Check'], ['youtube', 'YouTube']]
+type Step = 'details' | 'cover' | 'ready' | 'stores' | 'youtube' | 'soundcloud'
+const STEPS: [Step, string][] = [['details', 'Details'], ['cover', 'Cover'], ['ready', 'Check'], ['stores', 'Spotify'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud']]
 const STATUS = { draft: 'Not sent yet', sent: 'Sent', review: 'In review', returned: 'Sent back to you', live: 'Out now' }
 
 /** Get the song ready for Spotify, YouTube and SoundCloud. */
@@ -37,7 +39,7 @@ function Centre() {
     else setTab(to)
   }
   const toFix = (of: (i: ReadyItem) => boolean) => items.filter((i) => i.state === 'fix' && of(i)).length
-  const left = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), cover: toFix((i) => i.id === 'cover'), ready: toFix(() => true), youtube: 0 }
+  const left = { details: toFix((i) => i.go?.to === 'details' || i.go?.to === 'ai'), cover: toFix((i) => i.id === 'cover'), ready: toFix(() => true), stores: 0, youtube: 0, soundcloud: 0 }
 
   return (
     <div className="sheet">
@@ -47,7 +49,7 @@ function Centre() {
           <div className="rel-name">
             <h2>{project.title.trim() || 'Untitled'}</h2>
             <p>{info.artist || 'No artist name yet'}{info.date && `, ${longDate(info.date)}`}</p>
-            <p className={`rel-status ${info.status}`}>{STATUS[info.status]}</p>
+            <p className={`rel-status ${info.status}`}>{STATUS[info.status]}{info.spotifyArtist && <>, <Out href={info.spotifyArtist}>your page on Spotify</Out></>}</p>
           </div>
         </div>
         <nav className="rel-steps" aria-label="Release steps">
@@ -60,7 +62,9 @@ function Centre() {
         {step === 'details' && <Details release={release} />}
         {step === 'cover' && <Cover release={release} />}
         {step === 'ready' && <Ready release={release} go={go} />}
+        {step === 'stores' && <Stores release={release} go={go} check={() => open('ready')} />}
         {step === 'youtube' && <YouTube release={release} go={go} />}
+        {step === 'soundcloud' && <SoundCloud release={release} />}
       </main>
     </div>
   )

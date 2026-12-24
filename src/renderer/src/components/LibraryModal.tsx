@@ -4,6 +4,7 @@ import { freshRelease } from '@shared/release'
 import { copyAudio } from '../lib/audioStore'
 import { ago, clock } from '../lib/format'
 import { deleteSong, listSongs, saveSong, type SongRecord } from '../lib/library'
+import { copyRelease, forgetRelease } from '../lib/releaseStore'
 import { CloseIcon } from './Icons'
 
 interface Props {
@@ -30,6 +31,7 @@ export function LibraryModal({ openId, onOpen, onNew, onOpenFile, onClose }: Pro
   const duplicate = async (r: SongRecord) => {
     const { project, takes } = cloneProject(r.project)
     for (const [from, to] of takes) await copyAudio(from, to)
+    await copyRelease(r.project.id, project.id)
     await saveSong({ ...r, project: { ...project, title: `${project.title} copy`, release: freshRelease(project.release) }, updatedAt: Date.now() }, false)
     refresh()
   }
@@ -53,7 +55,7 @@ export function LibraryModal({ openId, onOpen, onNew, onOpenFile, onClose }: Pro
               </button>
               {deleting === r.project.id ? (
                 <>
-                  <button className="danger" onClick={() => void deleteSong(r.project.id).then(() => { setDeleting(null); refresh() })}>Delete for good</button>
+                  <button className="danger" onClick={() => void deleteSong(r.project.id).then(() => { void forgetRelease(r.project.id); setDeleting(null); refresh() })}>Delete for good</button>
                   <button onClick={() => setDeleting(null)}>Keep</button>
                 </>
               ) : (

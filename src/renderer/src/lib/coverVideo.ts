@@ -88,7 +88,7 @@ export async function makeCoverVideo(audio: StoredAudio, cover: SavedCover, moti
   const levels = motion === 'moving' ? pulse(audio, fps, frames) : null
 
   const output = new Output({ format: new WebMOutputFormat(), target: new BufferTarget() })
-  const picture = new CanvasSource(canvas, { codec: 'vp9', bitrate: motion === 'moving' ? 4e6 : 1.5e6, latencyMode: 'realtime', keyFrameInterval: 4 })
+  const picture = new CanvasSource(canvas, { codec: 'vp9', bitrate: motion === 'moving' ? 3e6 : 1.5e6, latencyMode: 'realtime', keyFrameInterval: 4 })
   const sound = new AudioBufferSource({ codec: 'opus', bitrate: 320e3 })
   output.addVideoTrack(picture, { frameRate: fps })
   output.addAudioTrack(sound)

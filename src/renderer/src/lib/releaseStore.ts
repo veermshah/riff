@@ -28,6 +28,15 @@ export const lastPeople = async (): Promise<People | null> => {
   const p = await people.get(LAST)
   return p ? normalizePeople(p) : null
 }
+/** The song is gone, so its cover and the names in it go too. */
+export const forgetRelease = (song: string) => Promise.all([covers.delete(song), people.delete(song)])
+/** For a copy of the song. */
+export async function copyRelease(from: string, to: string) {
+  const [cover, names] = [await covers.get(from), await people.get(from)]
+  if (cover) await covers.put(to, cover)
+  if (names) await people.put(to, names)
+}
+export const forgetLastPeople = () => people.delete(LAST)
 export async function savePeople(song: string, p: People): Promise<boolean> {
   const ok = await people.put(song, p)
   if (p.owner.trim() || p.writers.some((w) => w.name.trim())) void people.put(LAST, p)
