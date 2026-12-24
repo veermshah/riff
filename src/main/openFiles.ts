@@ -31,7 +31,8 @@ app.on('open-file', (e, path) => {
  */
 export function isOnlyCopy(): boolean {
   if (!app.requestSingleInstanceLock()) {
-    app.quit()
+    // Not quit(): that still lets the app get ready, and the connector and sign-ins would start here too.
+    app.exit(0)
     return false
   }
   waiting.push(...projectPaths(process.argv.slice(1), process.cwd()))
