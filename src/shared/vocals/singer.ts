@@ -376,4 +376,22 @@ function level(x: Float32Array, spans: [number, number][]) {
     g += (gain[k] - g) * slow
     x[i] *= g
   }
+  // Speech spits its t's and k's; sung quietly over music they would be all you hear.
+  const tops = spans.map(([a, b]) => x.subarray(at(a + 0.03), at(Math.min(b, a + 0.4))).reduce((m, v) => Math.max(m, Math.abs(v)), 0)).sort((a, b) => a - b)
+  tame(x, 1.1 * tops[tops.length >> 1])
+}
+
+/** Turn down whatever is louder than `most`, moment by moment. */
+function tame(x: Float32Array, most: number) {
+  const N = 48
+  const top = new Float32Array(Math.ceil(x.length / N) + 1)
+  for (let i = 0; i < x.length; i++) top[Math.floor(i / N)] = Math.max(top[Math.floor(i / N)], Math.abs(x[i]))
+  const gain = top.map((v) => (v > most ? most / v : 1))
+  // Between blocks the gain slides, so each side of a joint uses the smaller one.
+  const joint = (i: number) => Math.min(gain[Math.max(0, i - 1)], gain[Math.min(gain.length - 1, i)])
+  for (let i = 0; i < x.length; i++) {
+    const b = Math.floor(i / N)
+    const u = i / N - b
+    x[i] *= joint(b) + (joint(b + 1) - joint(b)) * u
+  }
 }
