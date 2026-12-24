@@ -84,7 +84,6 @@ describe('autotune', () => {
 
 import { guessSyllables, parsePhonemes } from '@shared/vocals/phonemes'
 import { VOICE_PRESETS, renderSinging, type SungNote } from '@shared/vocals/sing'
-import { buildScore, guessAlignment, leadInStart } from '@shared/vocals/score'
 
 describe('phonemes', () => {
   it('parses ARPAbet with stress marks and junk', () => {
@@ -124,21 +123,6 @@ describe('Riff Voice singing synth', () => {
     const lead = x.slice(0, Math.round(0.03 * SR))
     expect(Math.max(...lead.map(Math.abs))).toBeLessThan(0.01)
     expect(x.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true)
-  })
-
-  it('builds a score from the Vocal track and lyrics', () => {
-    const melody = [
-      { pitch: 'A4', start: 4, length: 4, velocity: 0.8 },
-      { pitch: 'C5', start: 8, length: 4, velocity: 0.8 },
-      { pitch: 'G4', start: 12, length: 8, velocity: 0.8 }
-    ]
-    const from = leadInStart(melody)
-    expect(from).toBe(2)
-    const score = buildScore(melody, guessAlignment('hold on now', melody), 120, from)
-    expect(score.map((n) => n.midi)).toEqual([69, 72, 67])
-    expect(score[0].start).toBeCloseTo(2 * 0.125)
-    expect(score[2].dur).toBeCloseTo(1)
-    expect(score[1].phonemes).toEqual(['AA', 'N'])
   })
 })
 

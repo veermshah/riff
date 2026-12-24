@@ -5,7 +5,8 @@ import { canLead } from '@shared/voiceLanes'
 import type { Player } from '../hooks/usePlayer'
 import type { Edit } from '../hooks/useProject'
 import type { Takes } from '../hooks/useTakes'
-import { voiceName, type Vocals } from '../hooks/useVocals'
+import type { Vocals } from '../hooks/useVocals'
+import { voiceName } from '../lib/guideVoice'
 import { INK } from '../lib/colors'
 import { CloseIcon } from './Icons'
 import { drawWave, snapFor, TimelineCanvas, useSweep } from './Timeline'
@@ -65,7 +66,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
     }
   }, [project, lane.clips, px, stepSec, takes.peaks, ink])
 
-  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.follows ? 'Made from your voice' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? 'Generated voice' : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
+  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.follows ? 'Made from your voice' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? (lane.takes[0].singer ? 'AI voice' : 'Synthetic voice') : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
 
   return (
     <div className={`track lane${selected ? ' selected' : ''}${lane.muted ? ' muted' : ''}`}>

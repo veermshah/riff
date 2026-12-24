@@ -68,6 +68,8 @@ export interface Take {
   edits?: TakeEdits
   /** Generated vocals: which voice sang it. */
   voice?: VoiceId
+  /** The AI model behind that voice; absent for Riff's own synthesizer. */
+  singer?: 'kokoro'
   /** Derived takes: the recording it is made from, and how. */
   from?: { take: string; part: VoicePart }
   /** Set when an AI made this audio. */
@@ -587,7 +589,7 @@ function normalizeLane(raw: Record<string, unknown>): Lane {
     const places = list(t.places).slice(0, MAX_LIST).map((x) => normalizePlace(x, duration)).filter((x) => x.length > 0)
     return [{
       id: t.id.slice(0, 60), name: str(t.name, 'Take', 60), kind, start: clamp(num(t.start, 0), 0, 1e5), duration, ...(places.length ? { places } : {}),
-      tune: normalizeTune(t.tune), ...(edits ? { edits } : {}), ...(voice ? { voice } : {}), ...(source ? { source } : {}), ...(kind === 'derived' ? { from } : {})
+      tune: normalizeTune(t.tune), ...(edits ? { edits } : {}), ...(voice ? { voice } : {}), ...(kind === 'generated' && t.singer === 'kokoro' ? { singer: 'kokoro' as const } : {}), ...(source ? { source } : {}), ...(kind === 'derived' ? { from } : {})
     }]
   })
   const byId = new Map(takes.map((t) => [t.id, t]))
