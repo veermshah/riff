@@ -10,14 +10,11 @@ export function takeClock(take: Take, stepSec: number) {
   const gap = (x: { offset: number; length: number }, t: number) => Math.max(x.offset - t, t - x.offset - x.length, 0)
   const placeAt = (t: number) => places.reduce((best, x) => (gap(x, t) < gap(best, t) ? x : best))
   return {
-    places,
     /** Step of the song a moment in the take is heard at. */
     stepAt: (t: number) => {
       const x = placeAt(t)
       return x.start + (t - x.offset) / stepSec
     },
-    /** Whether that moment has a place in the song at all. */
-    placed: (t: number) => gap(placeAt(t), t) < 1e-6,
     /** Every multiple of `every` steps inside the take, with its moment. */
     marks: (every: number) => places.flatMap((x) => {
       const out: { step: number; time: number }[] = []

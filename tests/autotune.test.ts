@@ -241,7 +241,6 @@ describe('where a take sits in the song', () => {
     const apart = takeClock({ ...take, places: [{ start: 0, offset: 4, length: 4 }, { start: 64, offset: 0, length: 3 }] }, 0.125)
     expect(apart.stepAt(5)).toBe(8)
     expect(apart.stepAt(1)).toBe(72)
-    expect(apart.placed(3.5)).toBe(false)
     expect(apart.stepAt(3.2)).toBeCloseTo(89.6)
   })
 })

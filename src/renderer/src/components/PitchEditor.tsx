@@ -426,13 +426,13 @@ export function PitchEditor({ project, lane, take, player, vocals, onClose }: Pr
     e.stopPropagation()
     const el = e.target as HTMLElement
     if (mod || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range' && e.key.startsWith('Arrow'))) return
-    const button = el.tagName === 'BUTTON' && !el.classList.contains('pe-note')
+    const own = el.tagName === 'INPUT' || (el.tagName === 'BUTTON' && !el.classList.contains('pe-note'))
     const run: Record<string, (() => void) | undefined> = {
       ArrowLeft: () => pick(notes[Math.max(0, index - 1)]),
       ArrowRight: () => pick(notes[Math.min(notes.length - 1, index + 1)]),
       ArrowUp: note && (() => nudge(note, 1, e.altKey || fine ? 'cents' : e.shiftKey ? 'octave' : 'scale')),
       ArrowDown: note && (() => nudge(note, -1, e.altKey || fine ? 'cents' : e.shiftKey ? 'octave' : 'scale')),
-      ' ': button ? undefined : () => (playing ? stop() : void playFrom(cursor)),
+      ' ': own ? undefined : () => (playing ? stop() : void playFrom(cursor)),
       s: note && (() => split(note)),
       j: note && (() => join(note)),
       a: note && (() => patch(note, { asSung: !note.edit?.asSung })),

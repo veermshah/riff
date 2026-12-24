@@ -2,7 +2,7 @@
 // (seconds), never as positions in the song, so they hold when sections move.
 
 import { clamp, num } from '../song'
-import { frameAt, measureNote, type Singing, type VoiceNote } from './notes'
+import { measureNote, type Singing, type VoiceNote } from './notes'
 
 export interface NoteEdit {
   /** Any moment inside the note, seconds into the take. */
@@ -110,6 +110,3 @@ export function joinNotes(edits: TakeEdits | undefined, a: EditedNote, b: Edited
     notes: a.edit ? [...others, { ...a.edit, at: (a.from + b.to) / 2 }] : others
   })
 }
-
-/** Whether there is voice at a moment (a split in silence would do nothing). */
-export const voicedAt = (s: Singing, t: number) => !!s.track.f0[frameAt(s.track, t)]
