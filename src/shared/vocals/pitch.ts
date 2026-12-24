@@ -73,10 +73,11 @@ function highPass(x: Float32Array, sampleRate: number, hz: number): Float32Array
 
 /** Candidates kept per moment. */
 const N = 8
-/** Preference for the shorter of two periods that match about as well, per octave. */
-const SHORTER = 0.025
+/** Preference for the shorter of two periods that match about as well, per octave: firmer when breath blurs the match. */
+const SHORTER = 0.04
+const BLURRED = 0.1
 /** Cost of moving an octave from one frame to the next. */
-const LEAP = 0.5
+const LEAP = 1
 /** Cost of starting or stopping to be pitched. */
 const SWITCH = 0.12
 /** Match a frame needs before it is worth calling pitched. */
@@ -117,6 +118,9 @@ export function detectPitch(samples: Float32Array, sampleRate: number, opts: Pit
 
   const lagOf = new Float32Array(frames * N)
   const matchOf = new Float32Array(frames * N)
+  const peakLag = new Float32Array(hi)
+  const peakMatch = new Float32Array(hi)
+  const unpitched = new Float32Array(frames)
   const ring = Array.from({ length: K }, () => new Float32Array(hi + 2))
   const sum = new Float64Array(hi + 2)
   const r = new Float32Array(hi + 2)
@@ -140,28 +144,38 @@ export function detectPitch(samples: Float32Array, sampleRate: number, opts: Pit
     const o = f * B
     const e0 = power[o + W] - power[o] + floor
     for (let tau = lo - 1; tau <= hi + 1; tau++) r[tau] = (2 * sum[tau]) / (e0 + power[o + tau + W] - power[o + tau] + floor)
-    let have = 0
+    // Every peak is a possible period.
+    let peaks = 0
+    let top = 0
     for (let tau = lo; tau <= hi; tau++) {
       const v = r[tau]
       if (v < 0.3 || v < r[tau - 1] || v <= r[tau + 1]) continue
       const den = r[tau - 1] - 2 * v + r[tau + 1]
       const d = den < 0 ? (0.5 * (r[tau - 1] - r[tau + 1])) / den : 0
-      const lag = tau + d
-      const match = Math.min(1, v - 0.25 * (r[tau - 1] - r[tau + 1]) * d) - SHORTER * Math.log2(lag / lo)
-      // Keep the best few, best first.
-      let at = have < N ? have++ : N - 1
-      if (at === N - 1 && have === N && matchOf[f * N + at] >= match && matchOf[f * N + at] > 0) continue
-      while (at > 0 && matchOf[f * N + at - 1] < match) {
-        matchOf[f * N + at] = matchOf[f * N + at - 1]
-        lagOf[f * N + at] = lagOf[f * N + at - 1]
-        at--
-      }
-      matchOf[f * N + at] = match
-      lagOf[f * N + at] = lag
+      peakLag[peaks] = tau + d
+      peakMatch[peaks] = Math.min(1, v - 0.25 * (r[tau - 1] - r[tau + 1]) * d)
+      top = Math.max(top, peakMatch[peaks++])
     }
+    // Keep the best few, best first.
+    const shorter = SHORTER + BLURRED * (1 - top)
+    let have = 0
+    for (let p = 0; p < peaks; p++) {
+      const match = peakMatch[p] - shorter * Math.log2(peakLag[p] / lo)
+      let at = f * N + (have < N ? have : N - 1)
+      if (have === N && matchOf[at] >= match) continue
+      if (have < N) have++
+      for (; at > f * N && matchOf[at - 1] < match; at--) {
+        matchOf[at] = matchOf[at - 1]
+        lagOf[at] = lagOf[at - 1]
+      }
+      matchOf[at] = match
+      lagOf[at] = peakLag[p]
+    }
+    // Judge "pitched at all" by the match itself, not by the preference.
+    if (have) unpitched[f] = 1 - PITCHED + shorter * Math.log2(lagOf[f * N] / lo)
   }
 
-  const path = smoothestPath(lagOf, matchOf, frames)
+  const path = smoothestPath(lagOf, matchOf, unpitched)
   const rough = new Float32Array(frames)
   for (let f = 0; f < frames; f++) if (path[f] < N) rough[f] = lagOf[f * N + path[f]] * factor
   tidy(rough, track.hop)
@@ -170,7 +184,8 @@ export function detectPitch(samples: Float32Array, sampleRate: number, opts: Pit
 }
 
 /** Which candidate to believe at each frame (N means unpitched), so that the whole path costs least. */
-function smoothestPath(lag: Float32Array, match: Float32Array, frames: number): Uint8Array {
+function smoothestPath(lag: Float32Array, match: Float32Array, unpitched: Float32Array): Uint8Array {
+  const frames = unpitched.length
   const S = N + 1
   const back = new Uint8Array(frames * S)
   let cost = new Float64Array(S).fill(0)
@@ -181,8 +196,8 @@ function smoothestPath(lag: Float32Array, match: Float32Array, frames: number): 
     for (let j = 0; j < S; j++) {
       const mine = f * N + j
       const voiced = j < N
-      if (voiced && match[mine] <= 0) { next[j] = Infinity; continue }
-      const local = voiced ? 1 - match[mine] : 1 - PITCHED
+      if (voiced && !lag[mine]) { next[j] = Infinity; continue }
+      const local = voiced ? 1 - match[mine] : unpitched[f]
       let best = Infinity
       let from = N
       for (let i = 0; i < S; i++) {
