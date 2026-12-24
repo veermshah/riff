@@ -17,6 +17,7 @@
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@breezystack/lamejs": "^1.2.7",
     "fflate": "^0.8.4",
     "mediabunny": "^1.66.8",
     "react": "^19.3.1",

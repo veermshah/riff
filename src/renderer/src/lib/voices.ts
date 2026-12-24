@@ -2,6 +2,7 @@ import * as Tone from 'tone'
 import { DRUM_SOUNDS, midiToPitch, type DrumSound, type Instrument, type Note } from '@shared/song'
 import { MonoStack } from '@shared/liveNotes'
 import { instrumentDef, sampleGainDb, type KitDef, type SampledDef } from '@shared/instruments'
+import { primeNoise } from './repeatable'
 import { loadInstrument, loadedSamples, type KitSet, type SampleSet } from './samples'
 
 // The instruments: synths, recorded instruments and drum kits behind one interface.
@@ -22,6 +23,7 @@ export interface Voice {
 const MIN_LIVE_GATE = 0.09
 
 function drumKit(out: Tone.ToneAudioNode): { trigger: Voice['trigger']; dispose(): void } {
+  primeNoise()
   const kick = new Tone.MembraneSynth({ pitchDecay: 0.05, octaves: 6, envelope: { attack: 0.001, decay: 0.4, sustain: 0, release: 0.2 } }).connect(out)
   const tom = new Tone.MembraneSynth({ pitchDecay: 0.08, octaves: 3, envelope: { attack: 0.001, decay: 0.3, sustain: 0, release: 0.2 } }).connect(out)
   const snareFilter = new Tone.Filter(1800, 'bandpass').connect(out)
@@ -90,7 +92,8 @@ function sampledKit(def: KitDef, out: Tone.ToneAudioNode): { trigger: Voice['tri
       // context is already back to the live one when these callbacks run.
       const src = new Tone.ToneBufferSource({ url: buffer, context: out.context }).connect(out)
       src.fadeOut = 0.02
-      src.onended = () => { live.delete(src); src.dispose() }
+      // A render that sets everything up beforehand must not lose sounds it has yet to make.
+      src.onended = () => { live.delete(src); if (!out.context.isOffline) src.dispose() }
       live.add(src)
       src.start(time, 0, undefined, note.velocity * (KIT_MIX[sound] ?? 0.7))
       if (sound === 'openhat') open = src
