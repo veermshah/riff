@@ -151,6 +151,10 @@ describe('readiness', () => {
     expect(state(input({ project: muted }), 'vocals')).toBe('fix')
     expect(state(input({ project: { ...song(), lanes: [] } }), 'vocals')).toBe('fix')
     expect(state(input({ project: { ...song({ instrumental: true }), lanes: [] } }), 'vocals')).toBe('ok')
+    // Singing recorded elsewhere and imported is not a mistake, but AI backing alone still leaves nobody singing.
+    const brought = (source?: object) => ({ ...song(), lanes: song().lanes.map((l) => ({ ...l, kind: 'music' as const, takes: l.takes.map((t) => ({ ...t, kind: 'imported' as const, ...source })) })) })
+    expect(state(input({ project: brought() }), 'vocals')).toBe('think')
+    expect(state(input({ project: brought({ source: { engine: 'ACE-Step 1.5', prompt: '' } }) }), 'vocals')).toBe('fix')
     expect(state(input({ people: NO_PEOPLE }), 'details')).toBe('fix')
     expect(state(input({ people: { ...goodPeople, writers: [{ name: 'Annie', words: true, music: true }] } }), 'details')).toBe('think')
     expect(state(input({ cover: null }), 'cover')).toBe('fix')

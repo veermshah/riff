@@ -176,6 +176,8 @@ export function readiness(input: ReadyInput): ReadyItem[] {
   if (lost.length) add('vocals', 'fix', 'Vocals', `The recording for “${lost[0].name}” isn’t on this computer, so it would be silent.`, toRecord)
   else if (r.instrumental) add('vocals', heard.length ? 'think' : 'ok', 'Vocals', heard.length ? 'You said this is an instrumental, but there is a voice in it.' : 'An instrumental: nobody sings.', heard.length ? { to: 'details', label: 'Change that' } : undefined)
   else if (!heard.length && vocals.some((l) => l.clips.length)) add('vocals', 'fix', 'Vocals', 'Your vocals are muted, so nobody would hear them.', toRecord)
+  // Singing recorded somewhere else arrives as an imported track, and Riff can't tell it from a backing track.
+  else if (!heard.length && p.lanes.some((l) => l.kind === 'music' && !l.muted && l.takes.some((t) => t.kind === 'imported' && !t.source && l.clips.some((c) => c.take === t.id)))) add('vocals', 'think', 'Vocals', 'Nothing was sung in Riff. That is fine if the audio you imported has your voice on it.', toRecord)
   else if (!heard.length) add('vocals', 'fix', 'Vocals', 'Nobody sings on it yet. Record your voice, or say in the details that it is an instrumental.', toRecord)
   else if (kindsOf(heard).has('generated') && kindsOf(heard).has('recorded')) add('vocals', 'think', 'Vocals', 'The computer’s guide voice still sings along with you. Mute it unless you want it there.', toRecord)
   else if (kindsOf(heard).has('generated')) add('vocals', 'think', 'Vocals', 'Only the computer’s guide voice sings. Record your own before you release it.', toRecord)
