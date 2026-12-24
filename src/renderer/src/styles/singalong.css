@@ -5,6 +5,7 @@
 .sing-word { white-space: nowrap; }
 /* Each syllable fills from left to right while it is sung. */
 .sing-word [data-i] {
+  padding: 0 0.1em; margin: 0 -0.1em;
   color: transparent;
   background: linear-gradient(90deg, var(--purple) var(--done, 0%), var(--pink) var(--done, 0%));
   -webkit-background-clip: text; background-clip: text;

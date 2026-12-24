@@ -42,7 +42,7 @@ export interface MasterReport {
 const MOST_STRAIN = 12
 const AUDIBLE_STRAIN = 6
 /** How far under the ceiling the limiter aims, dB. */
-export const MARGIN = 0.35
+export const MARGIN = 0.5
 /** How far single hits may stand above the song's own loudness, dB. */
 const HITS_ROOM = 6
 

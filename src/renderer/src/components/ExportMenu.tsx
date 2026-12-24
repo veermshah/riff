@@ -15,7 +15,7 @@ const KEY = 'riff.export'
 
 const CHOICES: [AudioFormat, string, string][] = [
   ['mp3', 'MP3', 'Small enough to send to a friend. 320 kbps.'],
-  ['wav16', 'WAV', 'What distributors ask for. 16-bit, 44.1 kHz.'],
+  ['wav16', 'WAV', 'CD quality, 16-bit, 44.1 kHz. To release a song, use the Release tab.'],
   ['wav24', 'WAV 24', 'Every detail, for a mixing or mastering engineer. 24-bit, 44.1 kHz.'],
   ['flac', 'FLAC', 'As good as 24-bit WAV at half the size.']
 ]
