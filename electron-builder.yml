@@ -72,9 +72,10 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
   extendInfo:
-    NSMicrophoneUsageDescription: Riff uses the microphone to record you singing. Recordings stay on this computer.
+    NSMicrophoneUsageDescription: Riff uses the microphone to record you singing. Recordings stay on this computer unless you share them.
     # Not used, and Electron's own wording for these would only worry people.
     NSCameraUsageDescription: Riff doesn't use the camera.
+    NSAudioCaptureUsageDescription: Riff doesn't record other apps.
     NSBluetoothAlwaysUsageDescription: Riff doesn't use Bluetooth.
     NSBluetoothPeripheralUsageDescription: Riff doesn't use Bluetooth.
   darkModeSupport: false
@@ -123,6 +124,8 @@ linux:
 deb:
   packageName: riff-studio
   priority: optional
+  # electron-builder's own list, and the sound library it leaves out.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2]
 
 toolsets:
   # The AppImage runtime that needs no FUSE 2, which new Ubuntu versions don't have.
