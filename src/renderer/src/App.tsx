@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { creditAi } from '@shared/backing'
 import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
@@ -332,8 +333,8 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
               project={project}
               canCompose={settings.hasApiKey}
               composing={composer.busy}
-              onType={(lyrics) => edit((p) => ({ ...p, lyrics }), false)}
-              onAccept={(lyrics) => edit((p) => ({ ...p, lyrics }))}
+              onType={(lyrics) => edit((p) => ({ ...p, lyrics, ...(lyrics.trim() ? {} : { ai: { ...p.ai, lyrics: false } }) }), false)}
+              onAccept={(lyrics) => edit((p) => creditAi({ ...p, lyrics }, 'lyrics'))}
               onSingIt={writeMelody}
               onOpenVocals={() => setTab('record')}
               onOpenSettings={() => setSettingsOpen('settings')}

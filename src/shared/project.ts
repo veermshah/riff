@@ -5,7 +5,7 @@
 // in the loop shape from song.ts, so everything that edits a loop (piano roll,
 // keyboard, composer) edits a section.
 
-import { normalizeSource, type AiSource } from './backing'
+import { NO_AI, normalizeCredits, normalizeSource, type AiCredits, type AiSource } from './backing'
 import { DEFAULT_MASTER, normalizeMaster, type MasterSettings } from './master'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { normalizeIdea, type SongIdea } from './planner'
@@ -98,6 +98,8 @@ export interface Project {
   master: MasterSettings
   release: ReleaseInfo
   idea?: SongIdea
+  /** What an AI helped write. */
+  ai?: AiCredits
 }
 
 export const MAX_BARS = 16
@@ -133,7 +135,7 @@ export function emptyProject(): Project {
   const s = newSection('Verse', 4)
   return {
     version: 2, id: uniqueId('song'), title: 'Untitled', bpm: 100, key: 'C minor', swing: 0, lyrics: '',
-    sections: [s], slots: [newSlot(s.id)], parts: [], lanes: [], bandMuted: false, master: DEFAULT_MASTER, release: normalizeRelease(null)
+    sections: [s], slots: [newSlot(s.id)], parts: [], lanes: [], bandMuted: false, master: DEFAULT_MASTER, release: normalizeRelease(null), ai: NO_AI
   }
 }
 
@@ -539,12 +541,13 @@ export function normalizeProject(raw: unknown): Project {
   sections = sections.filter((s) => slots.some((x) => x.section === s.id))
 
   const idea = normalizeIdea(r.idea)
+  const ai = normalizeCredits(r.ai)
   const laneIds = new Set<string>()
   const lanes = list(r.lanes).slice(0, MAX_LANES).map(normalizeLane).filter((l) => !laneIds.has(l.id) && laneIds.add(l.id))
   return {
     version: 2, id: str(r.id, uniqueId('song'), 60), title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, lyrics: base.lyrics,
     sections, slots, parts, lanes, bandMuted: r.bandMuted === true,
-    master: normalizeMaster(r.master), release: normalizeRelease(r.release), ...(idea ? { idea } : {})
+    master: normalizeMaster(r.master), release: normalizeRelease(r.release), ...(idea ? { idea } : {}), ...(ai ? { ai } : {})
   }
 }
 

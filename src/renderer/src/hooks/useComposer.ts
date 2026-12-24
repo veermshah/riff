@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { creditAi } from '@shared/backing'
 import type { AiProgress, Settings } from '@shared/ipc'
 import type { ComposeSongRequest } from '@shared/songwriter'
 import type { Project } from '@shared/project'
@@ -57,7 +58,7 @@ export function useComposer({ latest, edit, turns, setTurns, settings, onNeedSet
       return false
     }
     // Words typed and takes recorded meanwhile are newer than what the AI was given.
-    edit((p) => ({ ...res.project, lyrics: p.lyrics, lanes: p.lanes === before.lanes ? res.project.lanes : p.lanes }))
+    edit((p) => creditAi({ ...res.project, ai: p.ai, lyrics: p.lyrics, lanes: p.lanes === before.lanes ? res.project.lanes : p.lanes }, 'notes'))
     setTurns((t) => [...t, { role: 'assistant', text: res.message }])
     now.current.onDone(res.project)
     return true
