@@ -21,7 +21,7 @@ function server(answers: Record<string, Answer | ((c: Call) => Answer)>) {
     if (a === 'down') throw new TypeError('fetch failed')
     const headers = new Headers({ 'content-type': 'application/json' })
     for (const c of a.cookies ?? []) headers.append('set-cookie', c)
-    return new Response(JSON.stringify(a.body ?? null), { status: a.status ?? 200, headers })
+    return new Response(a.status === 204 ? null : JSON.stringify(a.body ?? null), { status: a.status ?? 200, headers })
   }) as unknown as typeof globalThis.fetch
   return { calls, fetch }
 }
@@ -156,6 +156,34 @@ describe('songs in the account', () => {
     expect(await fails(400, '23514')).toBe('too-big')
     expect(await fails(413, 'PT413')).toBe('full')
     expect(await fails(409, '23503')).toBe('signed-out')
+  })
+})
+
+describe('deleting everything', () => {
+  const row = { 'POST /verify-password': (c: Call): Answer => (c.body!.password === 'right' ? { body: { status: true } } : { status: 400, body: { code: 'INVALID_PASSWORD' } }), 'POST /revoke-other-sessions': { body: { status: true } }, 'DELETE /': { status: 204 }, 'POST /sign-out': { body: { success: true } } }
+  const steps = (d: ReturnType<typeof desktop>) => d.calls.map((c) => `${c.method} ${c.path}`).filter((c) => c !== 'GET /token')
+
+  it('checks the password before touching anything', async () => {
+    const d = desktop(row)
+    d.setCookie(`${SESSION}=x`)
+    await expect(d.client.remove('wrong')).rejects.toThrow("That password isn't right.")
+    expect(steps(d)).toEqual(['POST /verify-password'])
+    expect(d.cookie()).not.toBeNull()
+  })
+
+  it('signs the other computers out first, and ends here even where the sign-in itself has to stay', async () => {
+    const d = desktop(row)
+    d.setCookie(`${SESSION}=x`)
+    await d.client.remove('right')
+    expect(steps(d)).toEqual(['POST /verify-password', 'POST /revoke-other-sessions', 'DELETE /songs', 'DELETE /notes', 'POST /delete-user', 'POST /sign-out'])
+    expect(d.cookie()).toBeNull()
+  })
+
+  it('stays signed in when the songs could not be deleted, so it can be tried again', async () => {
+    const d = desktop({ ...row, 'DELETE /': 'down' })
+    d.setCookie(`${SESSION}=x`)
+    expect(await trouble(d.client.remove('right'))).toBe('offline')
+    expect(d.cookie()).not.toBeNull()
   })
 })
 

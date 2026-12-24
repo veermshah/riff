@@ -43,7 +43,11 @@ export interface AccountApi {
   /** Sends a code for choosing a new password. */
   forgot(email: string): Promise<void>
   reset(email: string, code: string, password: string): Promise<AccountUser>
-  /** Deletes the account and everything stored in it. */
+  /**
+   * Deletes everything stored in the account and signs out everywhere. The sign-in
+   * goes too where the server allows it. Neon's own service doesn't, so there an
+   * empty account stays behind until its owner removes the user.
+   */
   remove(password: string): Promise<void>
   /**
    * The songs and notes, as in `Remote`. `account` is whose they should be: if
@@ -70,6 +74,7 @@ const SAY = {
   signedOut: "You've been signed out. Sign in again to keep syncing.",
   busy: 'Too many tries in a row. Wait a few minutes, then try again.',
   credentials: "That email and password don't match. Check both, or reset your password.",
+  password: "That password isn't right.",
   email: "That doesn't look like an email address.",
   short: `Use at least ${MIN_PASSWORD} characters for the password.`,
   long: `Use at most ${MAX_PASSWORD} characters for the password.`,
@@ -253,8 +258,18 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
       return signIn(email, password)
     },
     async remove(password) {
-      // The songs and notes go with it: the database deletes what belongs to a user that is gone.
-      await auth('POST', 'delete-user', { password })
+      await auth('POST', 'verify-password', { password }).catch((err: AccountError) => {
+        throw err.trouble === 'credentials' ? new AccountError('credentials', SAY.password) : err
+      })
+      const { user } = await token()
+      // First everybody else, or another computer would helpfully send its songs again.
+      await auth('POST', 'revoke-other-sessions', {})
+      for (const table of TABLES) await data(user, 'DELETE', table)
+      try {
+        await auth('POST', 'delete-user', { password })
+      } catch {
+        await auth('POST', 'sign-out', {}).catch(() => {})
+      }
       forget()
       jar?.set(null)
     },

@@ -1,10 +1,10 @@
 import { accountClient, AccountError, accountThrough, remoteOf, type AccountUser } from '@shared/account'
 import { ACCOUNT, accountsOn } from '@shared/accountConfig'
-import { emptyReport, syncCollection, SyncError, type Collection, type Report, type SyncTrouble, type Table } from '@shared/sync'
+import { emptyReport, syncCollection, SyncError, type Collection, type Remote, type Report, type SyncTrouble, type Table } from '@shared/sync'
 import { api, store as local } from './api'
 import { notes, onNotesSynced, songs } from './collections'
 import { loadSong, onSongs } from './library'
-import { claimAll, computerName, forgetAccount, nameComputer } from './syncStore'
+import { claimAll, computerName, forgetAccount, marksOf, nameComputer } from './syncStore'
 
 // Who is signed in, and when to sync: a few seconds after you stop changing
 // things, when Riff opens, and when you come back to it. Nothing here is needed
@@ -198,7 +198,7 @@ async function round() {
   try {
     const report = emptyReport()
     await inTurn(async () => {
-      const remote = remoteOf(account, user.id)
+      const remote = guarded(user)
       const one = async <T>(c: Collection<T>) => {
         const before = report.waiting.length
         await syncCollection(c, remote, all ? { all: true } : { touched: taken[c.table] }, report)
@@ -222,6 +222,31 @@ async function round() {
     if (kind === 'signed-out') return end()
     set({ syncing: false, problem: { kind, text: SAY[kind] } })
     plan(RETRY[Math.min(fails++, RETRY.length - 1)])
+  }
+}
+
+/**
+ * Deleting something leaves a marker in the account, so rows never just vanish.
+ * If they have, the account was emptied on another computer, which also ended this
+ * sign-in. Make sure of that before sending everything again.
+ */
+function guarded(user: AccountUser): Remote {
+  const remote = remoteOf(account, user.id)
+  const stillIn = async () => {
+    if ((await account.me())?.id !== user.id) throw new SyncError('signed-out')
+  }
+  return {
+    ...remote,
+    heads: async (table) => {
+      const heads = await remote.heads(table)
+      if (!heads.length && (await marksOf(user.id, table).ids()).length) await stillIn()
+      return heads
+    },
+    read: async (table, id) => {
+      const row = await remote.read(table, id)
+      if (!row) await stillIn()
+      return row
+    }
   }
 }
 
@@ -278,7 +303,7 @@ export async function signOut() {
   enter(null)
 }
 
-/** Delete the account and what is stored in it. Songs stay on this computer. */
+/** Delete what is stored in the account and leave it. Songs stay on this computer. */
 export async function deleteAccount(password: string) {
   const { user } = state
   if (!user) return

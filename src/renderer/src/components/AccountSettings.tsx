@@ -295,14 +295,15 @@ function DeleteAccount({ email }: { email: string }) {
   const { busy, error, run } = useJob()
   return (
     <details className="fold">
-      <summary>Delete your account</summary>
-      <p>This deletes the account of {email} and every song, note and release detail stored in it, right away and for good.</p>
-      <p>The songs, notes and recordings on this computer stay here. Your other computers keep the copies they have, and stop syncing.</p>
+      <summary>Delete everything in your account</summary>
+      <p>This deletes every song, note and release detail stored in the account of {email}, right away and for good, and signs you out on all your computers.</p>
+      <p>The songs, notes and recordings on this computer stay here. Your other computers keep the copies they have.</p>
+      <p>Your email address and password stay with the sign-in service, which doesn't let Riff remove them. Ask whoever runs this copy of Riff to do that.</p>
       <form onSubmit={(e) => { e.preventDefault(); void run('Deleting…', () => deleteAccount(password)) }}>
         <Field label="Your password" type="password" value={password} onChange={setPassword} autoComplete="current-password" />
         <Field label={`Type "${WORD}" to confirm`} value={typed} onChange={setTyped} autoComplete="off" />
         {error && <p className="error-text" role="alert">{error}</p>}
-        <div className="setup-row"><button className="danger" type="submit" disabled={!!busy || typed.trim().toLowerCase() !== WORD || !password}>{busy || 'Delete my account'}</button></div>
+        <div className="setup-row"><button className="danger" type="submit" disabled={!!busy || typed.trim().toLowerCase() !== WORD || !password}>{busy || 'Delete everything'}</button></div>
       </form>
     </details>
   )
