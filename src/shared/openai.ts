@@ -17,6 +17,8 @@ export interface ChatGptAuth {
   onLimit?: () => void
   /** Somewhere else to ask, for tests. */
   base?: string
+  /** The app's own way onto the network, which knows about proxies. */
+  fetch?: typeof fetch
 }
 
 export const OPENAI_API = 'https://api.openai.com/v1'
@@ -40,7 +42,7 @@ type Content = StructuredCall['messages'][number]['content']
 
 /** Cache marks and other Anthropic details mean nothing here; the words are what count. */
 const textOf = (content: Content) =>
-  typeof content === 'string' ? content : content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n\n')
+  typeof content === 'string' ? content : (content ?? []).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n\n')
 
 export function requestBody(model: string, c: StructuredCall, leaveOut: ReadonlySet<string> = new Set()): Record<string, unknown> {
   const plain = leaveOut.has(`${model} text`)
@@ -121,14 +123,17 @@ export async function openai({ auth, onProgress, signal }: AiContext<ChatGptAuth
       if (signal?.aborted) return { ok: false, error: 'Cancelled.' }
       const access = await auth.token(rejected)
       if (!access.ok) return access
-      const res = await fetch(`${auth.base ?? OPENAI_API}/responses`, {
+      const res = await (auth.fetch ?? fetch)(`${auth.base ?? OPENAI_API}/responses`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${access.token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(requestBody(model, c, refused)),
         redirect: 'error',
         signal
       })
-      if (res.ok && res.body) return await readAnswer(res.body, c, onProgress, auth)
+      if (res.ok && res.body) {
+        const answer = await readAnswer(res.body, c, onProgress, auth)
+        return signal?.aborted ? { ok: false, error: 'Cancelled.' } : answer
+      }
 
       const f = failure(res.status, await res.json().catch(() => null))
       // Turned down once: the sign-in may only need renewing.
@@ -149,9 +154,8 @@ export async function openai({ auth, onProgress, signal }: AiContext<ChatGptAuth
       if (f.code === 'subscription_sharing_usage_limit_exceeded') auth.onLimit?.()
       return { ok: false, error: explain(f) }
     }
-  } catch (err) {
-    if (signal?.aborted) return { ok: false, error: 'Cancelled.' }
-    return { ok: false, error: err instanceof TypeError ? "Couldn't reach ChatGPT. Check your internet connection and try again." : DROPPED }
+  } catch {
+    return { ok: false, error: signal?.aborted ? 'Cancelled.' : "Couldn't reach ChatGPT. Check your internet connection and try again." }
   }
 }
 
@@ -178,9 +182,8 @@ async function readAnswer(body: ReadableStream<Uint8Array>, c: StructuredCall, o
         return { ok: false, error: f.code === 'rate_limit_exceeded' ? explain({ ...f, status: 429 }) : explain(f) }
       }
     }
-  } catch (err) {
-    // A stopped request is reported as cancelled by the caller; anything else is a lost connection.
-    if (err instanceof Error && err.name === 'AbortError') throw err
+  } catch {
+    /* the connection was lost, or an event couldn't be read */
   }
   return { ok: false, error: DROPPED }
 }
@@ -200,8 +203,8 @@ export interface AiModel {
 }
 
 /** The models this account may use, in the order OpenAI lists them. */
-export async function listModels(token: string, base = OPENAI_API): Promise<AiModel[]> {
-  const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(20_000) })
+export async function listModels(token: string, base = OPENAI_API, web: typeof fetch = fetch): Promise<AiModel[]> {
+  const res = await web(`${base}/models`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw new Error(explain(failure(res.status, await res.json().catch(() => null))))
   const { models } = (await res.json()) as { models?: unknown }
   return (Array.isArray(models) ? models : []).flatMap((m: Record<string, unknown> | null) => {

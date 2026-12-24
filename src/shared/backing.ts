@@ -48,6 +48,8 @@ export function normalizeSource(raw: unknown): AiSource | undefined {
 export interface AiCredits {
   notes?: boolean
   lyrics?: boolean
+  /** Which AIs, by name. Left out when it was only Claude. */
+  by?: string[]
 }
 
 export const NO_AI: AiCredits = { notes: false, lyrics: false }
@@ -55,12 +57,24 @@ export const NO_AI: AiCredits = { notes: false, lyrics: false }
 export function normalizeCredits(raw: unknown): AiCredits | undefined {
   const r = (raw ?? {}) as Record<string, unknown>
   const known = (['notes', 'lyrics'] as const).filter((k) => typeof r[k] === 'boolean')
-  return known.length ? Object.fromEntries(known.map((k) => [k, r[k]])) : undefined
+  const by = (Array.isArray(r.by) ? r.by : []).flatMap((x) => text(x, 40) ?? []).slice(0, 8)
+  return known.length ? { ...Object.fromEntries(known.map((k) => [k, r[k]])), ...(by.length ? { by } : {}) } : undefined
 }
 
 /** Remember that an AI wrote notes or lyrics that are now in the song. */
-export function creditAi(p: Project, what: keyof AiCredits): Project {
-  return p.ai?.[what] ? p : { ...p, ai: { ...p.ai, [what]: true } }
+export function creditAi(p: Project, what: 'notes' | 'lyrics', by = CLAUDE): Project {
+  return p.ai?.[what] && writers(p.ai).includes(by) ? p : { ...p, ai: addCredits(p.ai, what, [by]) }
+}
+
+const CLAUDE = 'Claude'
+
+/** The AIs that wrote notes or lyrics. */
+export const writers = (ai?: AiCredits): string[] => (ai?.notes || ai?.lyrics ? ai.by ?? [CLAUDE] : [])
+
+export function addCredits(ai: AiCredits | undefined, what: 'notes' | 'lyrics', by: string[]): AiCredits {
+  const names = [...new Set([...writers(ai), ...by])]
+  const { by: _old, ...rest } = ai ?? {}
+  return { ...rest, [what]: true, ...(names.some((n) => n !== CLAUDE) ? { by: names } : {}) }
 }
 
 const hasNotes = (p: Project) => p.sections.some((s) => Object.values(s.notes).some((n) => n.length))
@@ -86,14 +100,14 @@ export function aiUse(p: Project): AiUse {
   const lyrics = !p.lyrics.trim() ? false : p.ai?.lyrics ?? 'unknown'
   const tools = [...new Set([
     ...generated.map((t) => t.source!.engine),
-    ...(wroteNotes || lyrics === true ? ['Claude'] : []),
+    ...(wroteNotes || lyrics === true ? writers(p.ai) : []),
     ...(vocals ? ["Riff's computer voice"] : [])
   ])]
 
   const made = [
     ...(generated.length ? [`the backing music (${listed([...new Set(generated.map((t) => t.source!.engine))])})`] : []),
-    ...(wroteNotes ? ['notes for the instruments (Claude)'] : []),
-    ...(lyrics === true ? ['some or all of the lyrics (Claude)'] : []),
+    ...(wroteNotes ? [`notes for the instruments (${listed(writers(p.ai))})`] : []),
+    ...(lyrics === true ? [`some or all of the lyrics (${listed(writers(p.ai))})`] : []),
     ...(vocals ? ["a computer voice (Riff's own)"] : [])
   ]
   const doubt = [...(notes && p.ai?.notes === undefined ? ['the notes'] : []), ...(lyrics === 'unknown' ? ['the lyrics'] : [])]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { creditAi } from '@shared/backing'
+import { AI_NAMES } from '@shared/chatgpt'
 import { audioIds, emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
@@ -63,8 +64,12 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     window.setTimeout(() => setStatus((s) => (s === msg ? '' : s)), 3000 + msg.length * 30)
   }, [])
 
-  const [settings, setSettings] = useState<Settings>({ hasApiKey: true, model: '' })
-  useEffect(() => void api.getSettings().then(setSettings), [])
+  const [settings, setSettings] = useState<Settings>({ ai: 'anthropic', models: { anthropic: '', chatgpt: '' }, hasKey: false, chatgpt: { account: null, saved: [] } })
+  useEffect(() => {
+    void api.getSettings().then(setSettings)
+    // A sign-in can also end by itself.
+    return api.desktop?.on('ai:settings', setSettings)
+  }, [])
   /** 'setup' is the first-run step, opened when you ask for something that needs an AI. */
   const [settingsOpen, setSettingsOpen] = useState<false | 'settings' | 'setup'>(false)
   const retry = useRef<(() => void) | null>(null)
@@ -78,7 +83,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [showAudio, setShowAudio] = useState(false)
   const [working, setWorking] = useState('')
 
-  const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
+  const vocals = useVocals({ latest, edit, takes, canAskAi: !!settings.ai, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
   const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
@@ -266,7 +271,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const studio: Studio = {
     project, latest, edit, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
-      if (settings.hasApiKey) return run()
+      if (settings.ai) return run()
       retry.current = run
       setSettingsOpen('setup')
     },
@@ -370,10 +375,10 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
             <NotebookPanel />
             <LyricsPanel
               project={project}
-              canCompose={settings.hasApiKey}
+              canCompose={!!settings.ai}
               composing={composer.busy}
               onType={(lyrics) => edit((p) => ({ ...p, lyrics, ...(lyrics.trim() ? {} : { ai: { ...p.ai, lyrics: false } }) }), false)}
-              onAccept={(lyrics) => edit((p) => creditAi({ ...p, lyrics }, 'lyrics'))}
+              onAccept={(lyrics) => edit((p) => creditAi({ ...p, lyrics }, 'lyrics', AI_NAMES[settings.ai ?? 'anthropic']))}
               onSingIt={writeMelody}
               onOpenVocals={() => setTab('record')}
               onOpenSettings={() => setSettingsOpen('settings')}
@@ -443,16 +448,16 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         <SettingsModal
           settings={settings}
           setup={settingsOpen === 'setup'}
-          onClose={() => {
-            setSettingsOpen(false)
-            retry.current = null
-          }}
-          onSaved={(s) => {
-            setSettings(s)
+          onChange={setSettings}
+          onReady={() => {
             setSettingsOpen(false)
             const again = retry.current
             retry.current = null
-            if (s.hasApiKey) again?.()
+            again?.()
+          }}
+          onClose={() => {
+            setSettingsOpen(false)
+            retry.current = null
           }}
         />
       )}

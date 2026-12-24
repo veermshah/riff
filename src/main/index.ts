@@ -6,6 +6,7 @@ import { safeName } from '@shared/files'
 import type { AiJob, AiJobs, FileKind, PickedFile, SettingsPatch } from '@shared/ipc'
 import { aiAuth, publicSettings, updateSettings } from './settings'
 import './backing'
+import './chatgpt'
 
 // ---------------------------------------------------------------------------
 // Window

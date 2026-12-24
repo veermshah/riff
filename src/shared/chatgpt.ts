@@ -1,8 +1,11 @@
-import type { Settings } from './ipc'
+import type { AiProvider, Settings } from './ipc'
 import type { AiModel } from './openai'
 
 // Signing in with ChatGPT, desktop only. The main process does the talking and
 // keeps the tokens; the page only learns which account is connected.
+
+/** Who wrote something, as it is credited in the song. */
+export const AI_NAMES: Record<AiProvider, string> = { anthropic: 'Claude', chatgpt: 'ChatGPT' }
 
 export const USAGE_URL = 'https://chatgpt.com/settings/usage'
 

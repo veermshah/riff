@@ -2,7 +2,7 @@
 // a port of this computer that only this computer can reach.
 // https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 
-import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify, type JsonWebKey } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -12,14 +12,17 @@ export interface Endpoints {
   token: string
   discovery: string
   api: string
+  /** How to get there. The app passes its own, which knows about proxies. */
+  fetch: typeof fetch
 }
 
-export const endpoints = (auth = 'https://auth.openai.com', api = 'https://api.openai.com/v1'): Endpoints => ({
+export const endpoints = (web: typeof fetch = fetch, auth = 'https://auth.openai.com', api = 'https://api.openai.com/v1'): Endpoints => ({
   issuer: auth,
   authorize: `${auth}/api/accounts/authorize`,
   token: `${auth}/api/accounts/oauth/token`,
   discovery: `${auth}/.well-known/openid-configuration`,
-  api
+  api,
+  fetch: web
 })
 
 /** What the tokens are for; not where requests go. */
@@ -70,9 +73,9 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 const OFFLINE = "Couldn't reach ChatGPT. Check your internet connection and try again."
 
-async function request(url: string, form?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> {
+async function request(at: Endpoints, url: string, form?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> {
   try {
-    const res = await fetch(url, {
+    const res = await at.fetch(url, {
       redirect: 'error',
       signal: AbortSignal.timeout(30_000),
       ...(form ? { method: 'POST', body: new URLSearchParams(form), headers: { Accept: 'application/json' } } : {})
@@ -97,7 +100,7 @@ const DEAD = new Set(['invalid_grant', 'invalid_refresh_token', 'token_expired',
 
 /** Trade the refresh token for new tokens. The old one stops working, so never run two at once. */
 export async function refresh(at: Endpoints, clientId: string, token: string): Promise<Tokens> {
-  const { status, body } = await request(at.token, { grant_type: 'refresh_token', client_id: clientId, refresh_token: token, resource: RESOURCE })
+  const { status, body } = await request(at, at.token, { grant_type: 'refresh_token', client_id: clientId, refresh_token: token, resource: RESOURCE })
   if (status === 200) return readTokens(body)
   const code = errorCode(body)
   if (DEAD.has(code)) throw new AuthError('Your ChatGPT sign-in has ended. Sign in again in Settings.', 'signed-out')
@@ -110,10 +113,10 @@ export async function revoke(at: Endpoints, clientId: string, token: string, wai
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, wait * i))
     try {
-      const url = str((await request(at.discovery)).body.revocation_endpoint)
+      const url = str((await request(at, at.discovery)).body.revocation_endpoint)
       // The token only ever goes to the place that issued it.
       if (!url.startsWith(`${at.issuer}/`)) return false
-      const { status } = await request(url, { token, token_type_hint: 'refresh_token', client_id: clientId })
+      const { status } = await request(at, url, { token, token_type_hint: 'refresh_token', client_id: clientId })
       if (status === 200) return true
       if (status < 500) return false
     } catch {
@@ -270,11 +273,11 @@ export async function signIn({ at, hostId, account, open, signal, timeout = PATI
     const code = q.get('code')
     if (!code || !clientId || clientId === NEW_CLIENT) throw new AuthError('ChatGPT sent back an incomplete sign-in. Try again.')
 
-    const { status, body } = await request(at.token, { grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirect, resource: RESOURCE })
+    const { status, body } = await request(at, at.token, { grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirect, resource: RESOURCE })
     if (status !== 200) throw new AuthError(`ChatGPT didn't accept the sign-in (${errorCode(body).replace(/[^\w-]/g, '').slice(0, 60) || status}). Try again.`)
-    const jwks = str((await request(at.discovery)).body.jwks_uri)
+    const jwks = str((await request(at, at.discovery)).body.jwks_uri)
     if (!jwks.startsWith(`${at.issuer}/`)) throw new AuthError("Riff couldn't verify the sign-in. Try again.")
-    const { keys } = (await request(jwks)).body
+    const { keys } = (await request(at, jwks)).body
     const who = verifyIdToken(str(body.id_token), { issuer: at.issuer, clientId, nonce, keys: Array.isArray(keys) ? (keys as Key[]) : [] })
     if (account && who.subject !== account.subject) throw new AuthError('That was a different ChatGPT account. Choose “Use a different account” to switch.')
     const registration = { clientId, ...who }
