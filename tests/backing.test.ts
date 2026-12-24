@@ -132,6 +132,10 @@ describe('the free demo', () => {
     expect((await checkKey(key, who({ role: 'fineGrained', fineGrained: { global: [], scoped: [] } }))).ok).toBe(true)
     expect((await checkKey(key, who({ role: 'write' }))).ok).toBe(false)
     expect((await checkKey(key, who({ role: 'fineGrained', fineGrained: { global: [], scoped: [{ permissions: ['repo.write'] }] } }))).ok).toBe(false)
+    expect((await checkKey(key, who({ role: 'fineGrained', fineGrained: { global: [], scoped: [{ entity: { name: 'me' }, permissions: [] }], canReadGatedRepos: false } }))).ok).toBe(true)
+    // A box Riff doesn't know about is still a ticked box.
+    expect((await checkKey(key, who({ role: 'fineGrained', fineGrained: { global: [], scoped: [], canReadGatedRepos: true } }))).ok).toBe(false)
+    expect((await checkKey(key, who({ role: 'fineGrained', fineGrained: { global: [], scoped: [], other: ['x'] } }))).ok).toBe(false)
     expect((await checkKey('nope', who({}))).ok).toBe(false)
   })
 })

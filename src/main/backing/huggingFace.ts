@@ -80,6 +80,13 @@ export interface KeyCheck {
   message: string
 }
 
+/** Whether a key may do anything at all, including things Riff has never heard of. */
+function grants(v: unknown, name = ''): boolean {
+  if (Array.isArray(v)) return name === 'scoped' ? v.some((s) => grants((s as { permissions?: unknown } | null)?.permissions)) : v.length > 0
+  if (v && typeof v === 'object') return Object.entries(v).some(([k, x]) => grants(x, k))
+  return !!v
+}
+
 /**
  * A key only has to say who is asking. The demo is run by someone else, who
  * could read the key, so one that can touch the account's files is refused.
@@ -93,10 +100,9 @@ export async function checkKey(key: string, using: Fetch = fetch, base = 'https:
     return { ok: false, message: "Riff can't reach Hugging Face to check the key. Check your internet connection." }
   }
   if (!res.ok) return { ok: false, message: res.status === 401 ? 'Hugging Face does not know this key. Copy it again.' : 'Hugging Face could not check the key. Try again in a minute.' }
-  const who = (await res.json().catch(() => ({}))) as { auth?: { accessToken?: { role?: string; fineGrained?: { global?: unknown[]; scoped?: { permissions?: unknown[] }[] } } } }
+  const who = (await res.json().catch(() => ({}))) as { auth?: { accessToken?: { role?: string; fineGrained?: Record<string, unknown> } } }
   const token = who.auth?.accessToken
-  const scopes = token?.fineGrained
-  const harmless = token?.role === 'fineGrained' && !!scopes && !scopes.global?.length && !(scopes.scoped ?? []).some((s) => s.permissions?.length)
+  const harmless = token?.role === 'fineGrained' && !!token.fineGrained && !grants(token.fineGrained)
   return harmless
     ? { ok: true, message: 'Your key is saved on this computer.' }
     : { ok: false, message: 'This key can open or change things in your account, and the demo is run by someone else. Make a fine-grained key and leave every box unticked.' }
