@@ -134,12 +134,10 @@ export function PlanSheet({ notes, picked, onPick }: Props) {
             <p>{notes.length ? 'Tick the notes this song should grow from. Two or three good ones are plenty.' : 'Once you have some notes, tick the ones this song should grow from.'} You get a theme, titles, hooks and a shape for the song, each tied to the words it came from.</p>
           )}
           {chosen.length > withWords.length && <p className="muted">A voice memo needs a few written words before it can go into a plan. Open it and say what it is.</p>}
-          {(chosen.length > 0 || notes.length === 0) && (
-            <label className="nb-field">
-              Anything it should be? <span className="muted">You can leave this empty.</span>
-              <input value={wish} placeholder="A slow one for my dad, sung to him" onChange={(e) => setWish(e.target.value)} />
-            </label>
-          )}
+          <label className="nb-field">
+            Anything it should be? <span className="muted">You can leave this empty.</span>
+            <input value={wish} placeholder="A slow one for my dad, sung to him" onChange={(e) => setWish(e.target.value)} />
+          </label>
           {error && <p className="error-text" role="alert">{error}</p>}
           <div className="nb-row">
             <button className="primary" disabled={!withWords.length && !wish.trim()} onClick={() => plan()}>
