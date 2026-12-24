@@ -294,6 +294,8 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
 .rec-range { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .rec-range button.link { padding: 0; font-weight: 400; }
 .rec-range .link .ico { width: 13px; height: 13px; }
+.alert { margin: 0; padding: 10px 20px; background: var(--yellow); color: var(--purple); font-weight: 700; }
+.alert button { margin-left: 6px; }
 .notice { margin: 12px 20px 0; }
 .notice .link { padding: 0; }
 .singalong { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 104px; padding: 14px 20px 0; }

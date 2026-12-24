@@ -5,6 +5,7 @@ import { AiRunner } from '@shared/aiJobs'
 import { safeName } from '@shared/files'
 import type { AiJob, AiJobs, FileKind, PickedFile, SettingsPatch } from '@shared/ipc'
 import { aiAuth, publicSettings, updateSettings } from './settings'
+import './backing'
 
 // ---------------------------------------------------------------------------
 // Window
@@ -31,6 +32,14 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url)
     return { action: 'deny' }
+  })
+  // The page asks to stay open while something in it isn't saved.
+  win.webContents.on('will-prevent-unload', (e) => {
+    const leave = dialog.showMessageBoxSync(win, {
+      type: 'warning', buttons: ['Stay', 'Close anyway'], defaultId: 0, cancelId: 0,
+      message: 'This song is not saved', detail: 'Save a project file first, or your latest recordings will be lost.'
+    })
+    if (leave === 1) e.preventDefault()
   })
   // The window only ever shows Riff itself.
   win.webContents.on('will-navigate', (e) => e.preventDefault())

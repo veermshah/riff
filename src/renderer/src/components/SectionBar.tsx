@@ -1,8 +1,8 @@
-import { moveSlot, removeSlot, repeatSlot, splitSlot, updateSection, MAX_BARS, type Project } from '@shared/project'
+import { hasRoom, moveSlot, removeSlot, repeatSlot, splitSlot, updateSection, MAX_BARS, type Project } from '@shared/project'
 import type { Edit } from '../hooks/useProject'
 import type { Player } from '../hooks/usePlayer'
 import { CloseIcon, LeftIcon, RightIcon } from './Icons'
-import { AddSection } from './SongStrip'
+import { AddSection, FULL } from './SongStrip'
 
 interface Props {
   project: Project
@@ -16,6 +16,9 @@ export function SectionBar({ project, player, edit }: Props) {
   const index = project.slots.findIndex((s) => s.id === slot.slot.id)
   const times = project.slots.filter((s) => s.section === section.id).length
   const bars = (n: number) => edit((p) => updateSection(p, section.id, { bars: n }))
+  const longer = section.bars >= 4 ? Math.min(MAX_BARS, section.bars + 4) : section.bars + 1
+  const canGrow = hasRoom(project, (longer - section.bars) * times)
+  const canRepeat = hasRoom(project, section.bars)
 
   return (
     <div className="section-bar">
@@ -30,9 +33,9 @@ export function SectionBar({ project, player, edit }: Props) {
       <div className="stepper">
         <button onClick={() => bars(section.bars > 4 ? section.bars - 4 : section.bars - 1)} disabled={section.bars <= 1} title="Shorter" aria-label="Shorter">−</button>
         <span className="count"><b>{section.bars}</b> {section.bars === 1 ? 'bar' : 'bars'}</span>
-        <button onClick={() => bars(section.bars >= 4 ? section.bars + 4 : section.bars + 1)} disabled={section.bars >= MAX_BARS} title="Longer" aria-label="Longer">+</button>
+        <button onClick={() => bars(longer)} disabled={section.bars >= MAX_BARS || !canGrow} title={canGrow ? 'Longer' : FULL} aria-label="Longer">+</button>
       </div>
-      <button onClick={() => edit((p) => repeatSlot(p, slot.slot.id))} title="Play this section again right after this one">Repeat</button>
+      <button onClick={() => edit((p) => repeatSlot(p, slot.slot.id))} disabled={!canRepeat} title={canRepeat ? 'Play this section again right after this one' : FULL}>Repeat</button>
       {times > 1 && (
         <button onClick={() => edit((p) => splitSlot(p, slot.slot.id))} title={`This section plays ${times} times and changes everywhere. Give this one its own copy.`}>
           Make unique

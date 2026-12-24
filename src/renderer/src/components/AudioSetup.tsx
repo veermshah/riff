@@ -25,7 +25,7 @@ export function AudioSetup({ audio, recorder, onClose }: Props) {
 
   // The meter needs the microphone, so opening this screen asks for it.
   useEffect(() => {
-    const was = mic.isOpen
+    const was = mic.active
     if (!was) void recorder.openMic().catch((err: Error) => recorder.setError(err.message))
     return () => { if (!was) recorder.closeMic() }
     // eslint-disable-next-line react-hooks/exhaustive-deps

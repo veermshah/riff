@@ -101,9 +101,9 @@ export function useVocals({ latest, edit, takes, canAskAi, flash }: Args) {
       tune: lane?.takes.at(-1)?.tune ?? DEFAULT_TUNE
     }
     // The original is safe on disk before anything is done to it.
-    await putAudio(take.id, 'raw', raw)
+    const stored = await putAudio(take.id, 'raw', raw)
     await takes.setTake(take.id, await process(take, raw, []))
-    return { take, lane: addTake(take, opts) }
+    return { take, lane: addTake(take, opts), stored }
   }, [addTake, latest, process, takes])
 
   /** Sing syllables on the current Vocal melody, into a new take or over an old one. */
@@ -120,7 +120,7 @@ export function useVocals({ latest, edit, takes, canAskAi, flash }: Args) {
     await takes.setTake(id, audio)
     const take: Take = {
       ...(existing ?? { tune: { ...DEFAULT_TUNE, on: false } }),
-      id, name: existing?.name ?? `${voiceName(voice)} sings`, kind: 'generated', start: from, duration: audioSeconds(audio), voice
+      id, name: existing?.name ?? `${voiceName(voice)} sings`, kind: 'generated', start: from, duration: audioSeconds(audio), places: undefined, voice
     }
     if (!existing) return void addTake(take, { newLaneName: `${voiceName(voice)} sings` })
     edit((cur) => {
