@@ -87,9 +87,13 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     },
     onDone: (p) => {
       if (!p.parts.some((t) => t.id === selected)) setSelected(p.parts[0]?.id ?? null)
-      if (p.slots.length > 1 && player.looping && player.placed.length === 1) player.setLooping(false)
+      const grown = p.slots.length > 1 && player.placed.length === 1
+      if (grown) player.setLooping(false)
       // Give the new song a moment to reach the engine.
-      setTimeout(() => { if (!player.engine?.playing) void player.play() }, 50)
+      setTimeout(() => {
+        if (grown) player.select(p.slots[0].id)
+        if (!player.engine?.playing) void player.play()
+      }, 50)
     }
   })
 
