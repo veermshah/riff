@@ -10,6 +10,7 @@ vi.mock('../src/shared/claude', async (real) => ({
   }
 }))
 
+import { NO_POLISH } from '../src/shared/dsp/polish'
 import { paperFacts, type Facts } from '../src/shared/feedback'
 import { applyFix, checkFix, fixLabel, writes, type Fix } from '../src/shared/fixes'
 import { layout, normalizeProject, stepSeconds, totalSteps, type Project } from '../src/shared/project'
@@ -41,13 +42,13 @@ describe('fixes', () => {
   it('refuses what cannot be done to this song', () => {
     const bad: unknown[] = [
       null, {}, { do: 'delete' }, { do: 'none' }, { do: 'voice', db: 0 }, { do: 'voice', db: 'loud' }, { do: 'level', id: 'nobody', db: 2 }, { do: 'tone', id: 'bass', band: 'sub', db: 2 },
-      { do: 'tune', lane: 'bass', preset: 'pop' }, { do: 'tune', lane: 'lead', preset: 'hard' }, { do: 'nudge', lane: 'lead', ms: 3 }, { do: 'shorten', slot: 'p0', bars: 8 }, { do: 'shorten', slot: 'p0', bars: -3 },
+      { do: 'sound', lane: 'lead', preset: 'robot' }, { do: 'soften', lane: 'bass' }, { do: 'tune', lane: 'bass', preset: 'pop' }, { do: 'tune', lane: 'lead', preset: 'hard' }, { do: 'nudge', lane: 'lead', ms: 3 }, { do: 'shorten', slot: 'p0', bars: 8 }, { do: 'shorten', slot: 'p0', bars: -3 },
       { do: 'add', kind: 'verse', after: 'p1' }, { do: 'add', kind: 'bridge', after: 'zz' }, { do: 'rework', section: 'p0', how: 'bigger' },
       { do: 'words', lines: [{ from: 'not a line', to: 'x' }, { from: '[Chorus]', to: 'x' }, { from: 'Leave it on', to: '[Chorus]' }, 5] }
     ]
     for (const f of bad) expect(checkFix(f, p), JSON.stringify(f)).toBeNull()
     expect(applyFix(p, bad[5] as Fix)).toBe(p)
-    expect(checkFix({ do: 'voice', db: 99 }, p)).toEqual({ do: 'voice', db: 6 })
+    expect(checkFix({ do: 'voice', db: 99 }, p)).toEqual({ do: 'voice', db: 10 })
     expect(checkFix({ do: 'voice', db: 2 }, song({ lanes: [] }))).toBeNull()
   })
   it('turns the voice up against the band even when its fader is nearly at the top', () => {
@@ -60,6 +61,8 @@ describe('fixes', () => {
     const once = applyFix(p, { do: 'tone', id: 'bass', band: 'low', db: -3 })
     expect(applyFix(once, { do: 'tone', id: 'bass', band: 'low', db: -2 }).parts[0].mix).toEqual({ low: -5 })
     expect(applyFix(p, { do: 'even', lane: 'lead' }).lanes[0].mix).toEqual({ comp: 0.4 })
+    expect(applyFix(p, { do: 'soften', lane: 'lead' }).lanes[0].mix).toEqual({ deess: 0.4 })
+    expect(checkFix({ do: 'sound', lane: 'lead', preset: 'warm' }, applyFix(p, { do: 'sound', lane: 'lead', preset: 'warm' }))).toBeNull()
   })
   it('tunes the takes that are heard, once', () => {
     const next = applyFix(p, { do: 'tune', lane: 'lead', preset: 'pop' })
@@ -87,7 +90,8 @@ describe('fixes', () => {
     expect(intro.lanes[0].clips[0].start).toBe(64)
   })
   it('replaces lines and says an AI helped', () => {
-    const next = applyFix(p, { do: 'words', lines: [{ from: 'Nobody answers the phone', to: 'The phone rings out on its own' }] })
+    const next = applyFix(p, { do: 'words', lines: [{ from: 'Nobody answers the phone', to: 'The phone rings out on its own' }] }, 'ChatGPT')
+    expect(next.ai?.by).toEqual(['ChatGPT'])
     expect(next.lyrics).toBe(lyrics.replace('Nobody answers the phone', 'The phone rings out on its own'))
     expect(next.ai?.lyrics).toBe(true)
   })
@@ -104,7 +108,13 @@ const facts: Facts = {
   ...paperFacts(p), voice: -7.2,
   singing: [{ lane: 'lead', name: 'Lead vocal', sung: 18, pitch: { off: 21, lean: -14, inTune: 0.6, raw: 21, spots: [{ from: 160, to: 176, cents: -41, line: 'Leave it on' }] }, timing: { against: 'melody', lean: 62, spread: 12, spots: [] } }],
   sections: layout(p).map((l) => ({ slot: l.slot.id, section: l.section.id, name: l.section.name, from: l.from, to: l.to, loudness: l.section.id === 'c' ? -15 : -14.8 })),
-  mix: { loudness: { integrated: -19, shortTermMax: -16, range: 5, truePeak: 0.4 }, balance: { low: 9, high: 0 }, monoLoss: 0.4 }
+  mix: {
+    monoLoss: 0.4,
+    report: {
+      before: { integrated: -19, shortTermMax: -16, range: 5, truePeak: 0.4 }, after: { integrated: -14, shortTermMax: -12, range: 4, truePeak: -1.2 },
+      polish: NO_POLISH, limited: 3, strain: 2, glued: 0, held: 0, short: false, balance: { low: 6, mid: -8, high: -20 }
+    }
+  }
 }
 
 describe('readings', () => {
@@ -113,8 +123,8 @@ describe('readings', () => {
     const find = (re: RegExp) => all.find((r) => re.test(r.text))!
     expect(find(/41 cents flat at 0:20, bar 11/)).toMatchObject({ at: 160, fix: { do: 'tune', preset: 'natural' } })
     expect(find(/62 ms behind the written melody/).fix).toEqual({ do: 'nudge', lane: 'lead', ms: -62 })
-    expect(find(/7\.2 dB quieter than the band/).fix).toEqual({ do: 'voice', db: 6 })
-    expect(find(/9 dB more low end/).fix).toMatchObject({ do: 'tone', id: 'bass', band: 'low' })
+    expect(find(/7\.2 dB quieter than the band/).fix).toEqual({ do: 'voice', db: 8 })
+    expect(find(/low end is 6 dB stronger/).fix).toMatchObject({ do: 'tone', id: 'bass', band: 'low' })
     expect(find(/no louder than the verse/).fix).toEqual({ do: 'rework', section: 'c', how: 'bigger' })
     for (const r of all) if (r.fix) expect(checkFix(r.fix, p)).toEqual(r.fix)
   })

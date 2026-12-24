@@ -3,7 +3,7 @@
 // offered, and it is an ordinary edit, so undo takes it back.
 
 import { creditAi } from './backing'
-import { FLAT, laneMix, partMix, type ChannelMix } from './mixer'
+import { FLAT, VOCAL_PRESETS, laneMix, partMix, presetOf as soundOf, type ChannelMix } from './mixer'
 import {
   hasRoom, kindOf, layout, nextName, placesOf, splitSlot, stepSeconds, updateSection, type Lane, type Place, type Project
 } from './project'
@@ -18,6 +18,10 @@ export type Fix =
   | { do: 'tone'; id: string; band: 'low' | 'mid' | 'high'; db: number }
   /** Bring loud and quiet words closer together. */
   | { do: 'even'; lane: string }
+  /** Take the edge off S sounds. */
+  | { do: 'soften'; lane: string }
+  /** One of the ready-made sounds for a voice. */
+  | { do: 'sound'; lane: string; preset: string }
   | { do: 'tune'; lane: string; preset: 'natural' | 'pop' | 'tight' }
   /** Move the singing; below zero is earlier. */
   | { do: 'nudge'; lane: string; ms: number }
@@ -28,7 +32,7 @@ export type Fix =
   | { do: 'rework'; section: string; how: 'bigger' | 'sparser' }
   | { do: 'words'; lines: { from: string; to: string }[] }
 
-export const FIX_KINDS = ['none', 'voice', 'level', 'tone', 'even', 'tune', 'nudge', 'shorten', 'add', 'rework', 'words'] as const
+export const FIX_KINDS = ['none', 'voice', 'level', 'tone', 'even', 'soften', 'sound', 'tune', 'nudge', 'shorten', 'add', 'rework', 'words'] as const
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : 0)
 const round = (v: number, to: number) => Math.round(v / to) * to
@@ -42,7 +46,7 @@ export function checkFix(raw: unknown, p: Project): Fix | null {
   const lane = lead(p).find((l) => l.id === r.lane)
   switch (r.do) {
     case 'voice': {
-      const db = round(num(r.db, -6, 6), 0.5)
+      const db = round(num(r.db, -10, 10), 0.5)
       const others = p.parts.length > 0 || p.lanes.some((l) => l.kind === 'music')
       return db && lead(p).length && others ? { do: 'voice', db } : null
     }
@@ -57,6 +61,12 @@ export function checkFix(raw: unknown, p: Project): Fix | null {
     }
     case 'even':
       return lane && laneMix(lane).comp < 0.75 ? { do: 'even', lane: lane.id } : null
+    case 'soften':
+      return lane && laneMix(lane).deess < 0.8 ? { do: 'soften', lane: lane.id } : null
+    case 'sound': {
+      const preset = VOCAL_PRESETS.find((x) => x.id === r.preset)
+      return lane && preset && soundOf(laneMix(lane)) !== preset ? { do: 'sound', lane: lane.id, preset: preset.id } : null
+    }
     case 'tune': {
       const preset = (['natural', 'pop', 'tight'] as const).find((x) => x === r.preset)
       if (!lane || !preset || lane.follows) return null
@@ -113,7 +123,7 @@ function balance(p: Project, mine: (x: { id: string }) => boolean, db: number): 
 const mixed = <T extends { mix?: Partial<ChannelMix> }>(x: T, patch: Partial<ChannelMix>): T => ({ ...x, mix: { ...x.mix, ...patch } })
 
 /** Do it. Fixes that need music written go through `writes` instead and come back unchanged from here. */
-export function applyFix(p: Project, raw: Fix): Project {
+export function applyFix(p: Project, raw: Fix, by?: string): Project {
   const fix = checkFix(raw, p)
   if (!fix) return p
   const lanes = (id: string, fn: (l: Lane) => Lane): Project => ({ ...p, lanes: p.lanes.map((l) => (l.id === id ? fn(l) : l)) })
@@ -133,6 +143,10 @@ export function applyFix(p: Project, raw: Fix): Project {
     }
     case 'even':
       return lanes(fix.lane, (l) => mixed(l, { comp: Math.min(1, Math.max(0.4, laneMix(l).comp + 0.2)) }))
+    case 'soften':
+      return lanes(fix.lane, (l) => mixed(l, { deess: Math.min(1, Math.max(0.4, laneMix(l).deess + 0.25)) }))
+    case 'sound':
+      return lanes(fix.lane, (l) => mixed(l, VOCAL_PRESETS.find((x) => x.id === fix.preset)!.mix))
     case 'tune':
       return lanes(fix.lane, (l) => {
         const mine = new Set(recorded(l).map((t) => t.id))
@@ -163,7 +177,7 @@ export function applyFix(p: Project, raw: Fix): Project {
     }
     case 'words': {
       const swap = new Map(fix.lines.map((l) => [l.from, l.to]))
-      return creditAi({ ...p, lyrics: p.lyrics.split('\n').map((l) => swap.get(l.trim()) ?? l).join('\n') }, 'lyrics')
+      return creditAi({ ...p, lyrics: p.lyrics.split('\n').map((l) => swap.get(l.trim()) ?? l).join('\n') }, 'lyrics', by)
     }
     default:
       return p
@@ -203,6 +217,8 @@ export function fixLabel(fix: Fix, p: Project): string {
     case 'level': return `Turn ${name(fix.id)} ${fix.db > 0 ? 'up' : 'down'} ${dbs(fix.db)}`
     case 'tone': return `${fix.db > 0 ? 'Add' : 'Take off'} ${dbs(fix.db)} of ${{ low: 'low end', mid: 'middle', high: 'top end' }[fix.band]} ${fix.db > 0 ? 'to' : 'from'} ${name(fix.id)}`
     case 'even': return `Even out the level of ${voice(fix.lane)}`
+    case 'soften': return `Soften the S sounds of ${voice(fix.lane)}`
+    case 'sound': return `Give ${voice(fix.lane)} the “${VOCAL_PRESETS.find((x) => x.id === fix.preset)!.name}” sound`
     case 'tune': return `Tune ${voice(fix.lane)}, ${{ natural: 'lightly', pop: 'pop style', tight: 'tightly' }[fix.preset]}`
     case 'nudge': return `Move ${voice(fix.lane)} ${Math.abs(fix.ms)} ms ${fix.ms < 0 ? 'earlier' : 'later'}`
     case 'shorten': {

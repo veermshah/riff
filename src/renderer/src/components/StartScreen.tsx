@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AiStatus } from './AiStatus'
 import { DemoReel } from './DemoReel'
 import { DownloadSection } from './DownloadSection'
 import { KeycapIcon, NotebookIcon, PencilIcon, ReelIcon } from './Icons'
@@ -101,6 +102,7 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
         </div>
       </form>
 
+      <AiStatus />
       {error && <p className="start-error">{error}</p>}
 
       <div className="start-paths four">

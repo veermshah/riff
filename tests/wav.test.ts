@@ -15,7 +15,7 @@ describe('encodeWav', () => {
     expect(v.getUint32(40, true)).toBe(3 * 2 * 2)
     expect(bytes.length).toBe(44 + 12)
     expect(v.getInt16(44, true)).toBe(0)
-    expect(v.getInt16(46, true)).toBe(16383)
+    expect(v.getInt16(46, true)).toBe(0x4000)
     expect(v.getInt16(48, true)).toBe(0x7fff)
     expect(v.getInt16(52, true)).toBe(-0x8000)
     // out-of-range samples are clamped

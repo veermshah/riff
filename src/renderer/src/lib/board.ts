@@ -1,13 +1,66 @@
 import * as Tone from 'tone'
+import { roomImpulse } from '@shared/dsp/reverb'
 import { FLAT, laneMix, partMix, type ChannelMix } from '@shared/mixer'
 import type { Lane, Part, Project } from '@shared/project'
+import { toBuffer } from './audio'
 import { loadWorklet } from './worklets'
 
 // The mixing desk: one channel per instrument and audio lane, shared effects,
 // and the master. Live playback and exports both build this, so what you hear
 // is what you get.
 
+const rooms = new Map<number, AudioBuffer>()
+function roomBuffer(sampleRate: number): AudioBuffer {
+  let room = rooms.get(sampleRate)
+  if (!room) rooms.set(sampleRate, (room = toBuffer({ sampleRate, channels: roomImpulse(sampleRate) })))
+  return room
+}
+
 export const dbFromGain = (v: number) => (v <= 0.001 ? -Infinity : 20 * Math.log10(v))
+
+/**
+ * A processor of our own between two nodes. It is only put in once it is
+ * needed, so channels left alone cost nothing.
+ */
+class Insert {
+  private node: AudioWorkletNode | null = null
+  private asked = false
+  private gone = false
+  private latest: unknown
+  settled: Promise<void> = Promise.resolve()
+
+  constructor(private name: string, private from: Tone.ToneAudioNode, private to: Tone.ToneAudioNode) {}
+
+  set(needed: boolean, message: unknown, options: object) {
+    if (JSON.stringify(message) === JSON.stringify(this.latest)) return
+    this.latest = message
+    if (this.node) this.node.port.postMessage(message)
+    else if (needed && !this.asked) {
+      this.asked = true
+      this.settled = this.insert(options)
+    }
+  }
+
+  private async insert(processorOptions: object) {
+    try {
+      await loadWorklet(this.from.context, 'compressor')
+    } catch {
+      return // Without it the channel just goes without.
+    }
+    if (this.gone) return
+    this.node = this.from.context.createAudioWorkletNode(this.name, { outputChannelCount: [2], processorOptions }) as unknown as AudioWorkletNode
+    // It may have been turned while the code was loading.
+    this.node.port.postMessage(this.latest)
+    this.from.disconnect(this.to)
+    Tone.connect(this.from, this.node)
+    Tone.connect(this.node, this.to)
+  }
+
+  dispose() {
+    this.gone = true
+    this.node?.disconnect()
+  }
+}
 
 export class Channel {
   readonly input: Tone.Gain
@@ -19,15 +72,16 @@ export class Channel {
   private fader: Tone.Volume
   private reverb: Tone.Gain
   private delay: Tone.Gain
-  private meter: Tone.Meter | null = null
-  private comp: AudioWorkletNode | null = null
-  private compAmount = 0
-  private gone = false
-  /** Resolves once a compressor that was asked for is in place. */
-  settled: Promise<void> = Promise.resolve()
+  private meter: Tone.Analyser | null = null
+  private gate: Insert
+  private dynamics: Insert
 
-  constructor(private board: Board) {
+  constructor(board: Board) {
     this.input = new Tone.Gain(1)
+    // Always two channels. Filters start afresh whenever that number changes,
+    // so a stereo hi-hat ending would put a click in the kick under it.
+    this.input.channelCount = 2
+    this.input.channelCountMode = 'explicit'
     this.cut = new Tone.BiquadFilter({ type: 'highpass', frequency: 10, Q: 0.7 })
     this.low = new Tone.BiquadFilter({ type: 'lowshelf', frequency: 160 })
     this.mid = new Tone.BiquadFilter({ type: 'peaking', frequency: 1200, Q: 0.7 })
@@ -42,9 +96,17 @@ export class Channel {
     this.fader.connect(this.delay)
     this.reverb.connect(board.reverb)
     this.delay.connect(board.delay)
+    this.gate = new Insert('riff-gate', this.cut, this.low)
+    this.dynamics = new Insert('riff-compressor', this.high, this.panner)
   }
 
+  /** Resolves once everything that was asked for is in place. */
+  settled = () => Promise.all([this.gate.settled, this.dynamics.settled])
+
   set(mix: ChannelMix, volume: number, audible: boolean, ramp = 0.05) {
+    const boost = 10 ** (mix.gain / 20)
+    if (ramp) this.input.gain.rampTo(boost, ramp)
+    else this.input.gain.value = boost
     this.cut.frequency.value = Math.max(10, mix.lowCut)
     this.low.gain.rampTo(mix.low, ramp)
     this.mid.gain.rampTo(mix.mid, ramp)
@@ -55,57 +117,40 @@ export class Channel {
     const db = audible ? dbFromGain(volume) : -Infinity
     if (ramp) this.fader.volume.rampTo(db, ramp)
     else this.fader.volume.value = db
-    if (mix.comp !== this.compAmount) {
-      this.compAmount = mix.comp
-      if (this.comp) this.comp.port.postMessage(mix.comp)
-      else if (mix.comp > 0) this.settled = this.insertCompressor()
-    }
+    this.gate.set(mix.gate > 0, mix.gate, { gate: mix.gate })
+    const dynamics = { comp: mix.comp, deess: mix.deess, highCut: mix.highCut >= 500 ? mix.highCut : 0 }
+    this.dynamics.set(mix.comp > 0 || mix.deess > 0 || dynamics.highCut > 0, dynamics, dynamics)
   }
 
-  private async insertCompressor() {
-    try {
-      await this.board.compressorReady()
-    } catch {
-      return // Without it the channel just isn't compressed.
-    }
-    if (this.gone || this.comp) return
-    this.comp = this.input.context.createAudioWorkletNode('riff-compressor', { outputChannelCount: [2] }) as unknown as AudioWorkletNode
-    this.comp.port.postMessage(this.compAmount)
-    this.high.disconnect(this.panner)
-    Tone.connect(this.high, this.comp as unknown as AudioNode)
-    Tone.connect(this.comp as unknown as AudioNode, this.panner)
-  }
-
-  /** Level after the fader, 0..1. Only measured once somebody asks. */
+  /** Highest level after the fader just now, linear. Only measured once somebody asks. */
   level(): number {
     if (!this.meter) {
-      this.meter = new Tone.Meter({ smoothing: 0.7, normalRange: true })
+      this.meter = new Tone.Analyser('waveform', 2048)
       this.fader.connect(this.meter)
     }
-    const v = this.meter.getValue()
-    return typeof v === 'number' ? v : Math.max(...v)
+    let top = 0
+    for (const v of this.meter.getValue() as Float32Array) if (Math.abs(v) > top) top = Math.abs(v)
+    return top
   }
 
   dispose() {
-    this.gone = true
-    this.comp?.disconnect()
+    this.gate.dispose()
+    this.dynamics.dispose()
     for (const n of [this.input, this.cut, this.low, this.mid, this.high, this.panner, this.fader, this.reverb, this.delay, this.meter]) n?.dispose()
   }
 }
 
 export class Board {
   readonly master: Tone.Volume
-  readonly reverb: Tone.Reverb
+  readonly reverb: Tone.Convolver
   readonly delay: Tone.FeedbackDelay
   private channels = new Map<string, Channel>()
   private extras: Tone.ToneAudioNode[]
-  private context: Tone.BaseContext
 
   constructor() {
-    this.context = Tone.getContext()
     this.master = new Tone.Volume(-4)
     const reverbReturn = new Tone.Volume(-12).connect(this.master)
-    this.reverb = new Tone.Reverb({ decay: 3.5, wet: 1 })
+    this.reverb = new Tone.Convolver(roomBuffer(Tone.getContext().sampleRate))
     this.reverb.connect(reverbReturn)
     const soften = new Tone.BiquadFilter({ type: 'lowpass', frequency: 4500 })
     const delayReturn = new Tone.Volume(-8).connect(this.master)
@@ -115,8 +160,7 @@ export class Board {
   }
 
   /** Resolves once effects sound as they should; an export waits for it. */
-  ready = () => Promise.all([this.reverb.ready, ...[...this.channels.values()].map((c) => c.settled)])
-  compressorReady = () => loadWorklet(this.context, 'compressor')
+  ready = () => Promise.all([...this.channels.values()].map((c) => c.settled()))
 
   channel(id: string): Channel {
     let c = this.channels.get(id)

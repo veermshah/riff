@@ -90,10 +90,12 @@ What makes it useful:
 - If there is little to go on yet, say so and tell them what to do first.
 
 One-click fixes, for "fix":
-- voice: amount in dB, -6 to 6. Turns all vocals up or down against the band.
+- voice: amount in dB, -10 to 10. Turns all vocals up or down against the band.
 - level: target a track, amount in dB, -6 to 6.
 - tone: target a track, option "low", "mid" or "high", amount in dB, -6 to 6.
 - even: target a vocal track. Brings loud and quiet words closer together.
+- soften: target a vocal track. Takes the edge off S sounds.
+- sound: target a vocal track, option "clean", "warm", "pop" or "intimate". Sets its tone, compression and space together.
 - tune: target a vocal track, option "natural", "pop" or "tight".
 - nudge: target a vocal track, amount in milliseconds, below zero for earlier.
 - shorten: target a section, amount the new number of bars.

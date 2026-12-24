@@ -3,6 +3,7 @@
 
 import type { Facts } from './feedback'
 import { barOf, checkFix, type Fix } from './fixes'
+import { explainMaster } from './master'
 import { kindOf, layout, stepSeconds, type Project } from './project'
 import { presetOf } from './vocals/tune'
 
@@ -80,8 +81,8 @@ function mix(f: Facts, p: Project, add: Add) {
   const lane = f.singing[0]?.lane
   if (f.voice !== null) {
     const v = f.voice
-    if (v < VOICE_LOW) add('mix', 'fix', `The vocal is ${db(v)} quieter than the band while you sing. In most released songs it is a little louder than the band.`, { fix: { do: 'voice', db: Math.min(6, VOICE_USUAL - v) } })
-    else if (v > VOICE_HIGH) add('mix', 'fix', `The vocal is ${db(v)} louder than the band. That can feel pasted on top.`, { fix: { do: 'voice', db: Math.max(-6, VOICE_USUAL + 2 - v) } })
+    if (v < VOICE_LOW) add('mix', 'fix', `The vocal is ${db(v)} quieter than the band while you sing. In most released songs it is a little louder than the band.`, { fix: { do: 'voice', db: VOICE_USUAL - v } })
+    else if (v > VOICE_HIGH) add('mix', 'fix', `The vocal is ${db(v)} louder than the band. That can feel pasted on top.`, { fix: { do: 'voice', db: VOICE_USUAL + 2 - v } })
     else add('mix', 'good', `The vocal sits well: ${db(v)} ${v < 0 ? 'under' : 'over'} the band while you sing.`)
     const parts = f.sections.filter((s) => s.voice !== undefined)
     const low = parts.filter((s) => s.voice! < v - 3 && s.voice! < 0)
@@ -91,21 +92,18 @@ function mix(f: Facts, p: Project, add: Add) {
     }
   }
   if (!f.mix) return
-  const { loudness: l, balance: b, monoLoss } = f.mix
-  if (l.integrated > -60) {
-    const { target, ceiling } = p.master
-    if (l.truePeak > ceiling + 0.3) add('mix', 'fix', `The loudest peak reaches ${l.truePeak.toFixed(1)} dB, past the ${ceiling} dB that stays clean once a store has compressed the file.`)
-    if (Math.abs(l.integrated - target) <= 1) add('mix', 'good', `Loudness is ${l.integrated.toFixed(1)} LUFS, right where streaming services play songs.`)
-    else add('mix', 'note', `Loudness is ${l.integrated.toFixed(1)} LUFS and your target is ${target}. ${l.integrated < target ? 'Spotify turns quiet songs up a little, but only as far as their peaks allow.' : 'Spotify turns louder songs down, so there is nothing to win by going higher.'}`)
-  }
-  if (b) {
-    const bass = p.parts.find((x) => /bass/i.test(`${x.instrument} ${x.name}`) && !x.muted && !p.bandMuted) ?? p.lanes.find((x) => x.kind === 'music' && x.clips.length)
-    const wide = 6
-    const share = (v: number) => Math.max(-4, Math.min(4, -Math.round(v / 2)))
-    if (Math.abs(b.low) > wide) add('mix', 'fix', b.low > 0 ? `There is ${db(b.low)} more low end against the middle than in a typical released song. It can sound boomy, and small speakers will struggle.` : `There is ${db(b.low)} less low end than in a typical released song, so it may sound thin.`, bass ? { fix: { do: 'tone', id: bass.id, band: 'low', db: share(b.low) } } : {})
-    if (Math.abs(b.high) > wide) add('mix', 'note', b.high > 0 ? `There is ${db(b.high)} more top end than in a typical released song. Check that it isn't harsh on headphones.` : `There is ${db(b.high)} less top end than in a typical released song. If it isn't meant to sound dark, brighten the vocal or the drums.`, b.high < 0 && lane ? { fix: { do: 'tone', id: lane, band: 'high', db: 3 } } : {})
-    if (Math.abs(b.low) <= wide && Math.abs(b.high) <= wide) add('mix', 'good', 'Low, middle and high are shared out much like in released songs.')
-  }
+  const { report, monoLoss } = f.mix
+  explainMaster(report, p.master).forEach((text, i) => add('mix', i ? 'note' : report.short ? 'fix' : 'good', text))
+  const { low, mid, high } = report.balance
+  const bass = p.parts.find((x) => /bass|808/i.test(`${x.instrument} ${x.name}`) && !x.muted && !p.bandMuted) ?? p.lanes.find((x) => x.kind === 'music' && x.clips.length)
+  // The same limits mastering uses: past them it is far from anything on the radio.
+  const [boom, thin, sharp, dull] = [low - mid - 8, -12 - (low - mid), high - mid + 5, -24 - (high - mid)]
+  const part = (v: number) => Math.min(4, Math.max(1.5, v * 0.6))
+  if (boom > 1) add('mix', 'fix', `The low end is ${db(boom)} stronger than songs on the radio have it. It can sound boomy, and small speakers will struggle.`, bass ? { fix: { do: 'tone', id: bass.id, band: 'low', db: -part(boom) } } : {})
+  if (thin > 1) add('mix', 'fix', `The low end is ${db(thin)} weaker than songs on the radio have it, so it may sound thin.`, bass ? { fix: { do: 'tone', id: bass.id, band: 'low', db: part(thin) } } : {})
+  if (sharp > 1) add('mix', 'fix', `The top end is ${db(sharp)} stronger than songs on the radio have it. Check that it isn't harsh on headphones.`, lane ? { fix: { do: 'soften', lane } } : {})
+  if (dull > 1) add('mix', 'note', `The top end is ${db(dull)} weaker than songs on the radio have it. If it isn't meant to sound dark, brighten the vocal or the drums.`, lane ? { fix: { do: 'tone', id: lane, band: 'high', db: 3 } } : {})
+  if (Number.isFinite(report.before.integrated) && Math.max(boom, thin, sharp, dull) <= 1) add('mix', 'good', 'Low, middle and high are shared out much like in released songs.')
   if (monoLoss > 4) add('mix', 'fix', `The mix loses ${db(monoLoss)} when both sides are played through one speaker, as on many phones. Something very wide is cancelling itself out.`)
 }
 

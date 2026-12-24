@@ -1,4 +1,5 @@
-import type { AiAuth } from './claude'
+import type { ChatGptAccount } from './chatgpt'
+import type { AiAuth, AiProvider } from './claude'
 import type { DesktopApi } from './desktop'
 import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
@@ -48,11 +49,18 @@ export interface AiProgress {
 }
 
 export interface Settings {
-  hasApiKey: boolean
-  model: string
+  /** The AI that writes for Riff, or null until one is connected. */
+  ai: AiProvider | null
+  /** Which model to use from each. */
+  models: Record<AiProvider, string>
+  /** An Anthropic API key is saved. */
+  hasKey: boolean
+  /** The ChatGPT account signed in to, and the ones used before. Desktop only. */
+  chatgpt: { account: ChatGptAccount | null; saved: ChatGptAccount[] }
 }
 
-export type SettingsPatch = { apiKey?: string; model?: string }
+/** `model` is for the AI named in `ai`, or the one in use. */
+export type SettingsPatch = { apiKey?: string; ai?: AiProvider; model?: string }
 
 export interface FileKind {
   /** For the save and open dialogs. */
@@ -79,4 +87,4 @@ export interface RiffApi {
   desktop?: DesktopApi
 }
 
-export type { AiAuth }
+export type { AiAuth, AiProvider }

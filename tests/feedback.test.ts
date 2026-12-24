@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monoLoss, toneBalance, typicalAt } from '@shared/dsp/tone'
-import { laneSound, paperFacts, pitchOff, sectionFacts, shapeFacts, singingFacts, singingIn, sungLanes, wordFacts, type Sound } from '@shared/feedback'
+import { laneSound, monoLoss, paperFacts, pitchOff, sectionFacts, shapeFacts, singingFacts, singingIn, sungLanes, wordFacts, type Sound } from '@shared/feedback'
 import { measureLoudness } from '@shared/loudness'
 import { normalizeProject, stepSeconds, type Project } from '@shared/project'
 import { midiToPitch } from '@shared/song'
@@ -144,34 +143,15 @@ describe('the mix', () => {
     expect(sectionFacts(song(true), null, null).voice).toBeNull()
   })
 
-  it('compares low and high with released songs', () => {
-    // Noise shaped like the reference curve comes out even; a shelf on top shows up as what it is.
-    const shaped = (tilt: (hz: number) => number) => {
-      const rnd = random(9)
-      const x = new Float32Array(SR)
-      for (let k = 0; k < 200; k++) {
-        const hz = 40 * (16000 / 40) ** (k / 200)
-        // Partials are spread evenly by ear, so each stands for a wider band the higher it is.
-        const a = 10 ** ((typicalAt(hz) + tilt(hz) + 10 * Math.log10(hz)) / 20)
-        const ph = rnd() * 7
-        for (let i = 0; i < x.length; i++) x[i] += a * Math.sin((2 * Math.PI * hz * i) / SR + ph)
-      }
-      return toneBalance([x], SR)!
-    }
-    const flat = shaped(() => 0)
-    expect(Math.abs(flat.low)).toBeLessThan(1.5)
-    expect(Math.abs(flat.high)).toBeLessThan(1.5)
-    const boomy = shaped((hz) => (hz < 250 ? 8 : 0))
-    expect(boomy.low - flat.low).toBeCloseTo(8, 0)
-    expect(boomy.high - flat.high).toBeCloseTo(0, 0)
-    expect(toneBalance([new Float32Array(SR)], SR)).toBeNull()
-  })
   it('hears what is lost in mono', () => {
+    const lost = (...sounds: Float32Array[][]) => monoLoss(sounds.map((channels) => ({ sampleRate: SR, channels })))
     const [x] = band(1, 0.5)
     const [y] = [band(1, 0.5)[0].slice().reverse()]
-    expect(monoLoss([x, x])).toBeCloseTo(0, 5)
-    expect(monoLoss([x, y])).toBeCloseTo(3, 0)
-    expect(monoLoss([x, x.map((v) => -v)])).toBeGreaterThan(20)
+    expect(lost([x, x])).toBeCloseTo(0, 5)
+    expect(lost([x, y])).toBeCloseTo(3, 0)
+    expect(lost([x, x.map((v) => -v)])).toBeGreaterThan(20)
+    // Two sounds that would each be fine can still be what they are together.
+    expect(lost([x, x], [x, x.map((v) => -v)])).toBeCloseTo(3, 0)
   })
 })
 

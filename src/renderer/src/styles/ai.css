@@ -1,0 +1,32 @@
+/* Connecting an AI, in Settings, and the line under the conversation that says which one is writing. */
+.ai-settings { display: flex; flex-direction: column; gap: 16px; }
+.ai-settings a, .ai-status a, .modal-actions a { color: var(--purple); font-weight: 700; }
+.ai-settings .link { padding: 0; }
+.ai-settings .who { overflow-wrap: anywhere; user-select: text; }
+.ai-settings .setup-row .spinner { vertical-align: -4px; margin-right: 6px; }
+.ai-settings label .setup-row { flex-wrap: nowrap; gap: 9px; }
+.ai-settings label .setup-row input { flex: 1; min-width: 0; }
+.ai-settings .fold p { margin: 8px 0 0; }
+.ai-settings h4 { margin: 0; font-size: 14px; }
+
+/* OpenAI asks for this button in black or white with its logo. */
+.siwc { min-height: 42px; padding: 8px 18px 6px 12px; background: #000; border-color: #000; color: #fff; font-size: 15px; }
+.siwc:hover:not(:disabled) { background: #2b2b2b; }
+.siwc img { margin-top: -2px; }
+
+.command { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin-top: 10px; }
+.command code { width: 100%; box-sizing: border-box; padding: 8px 10px 6px; border: 1.5px solid var(--hair); border-radius: 7px; font: 13px/1.45 var(--type); overflow-wrap: anywhere; user-select: text; }
+
+.ai-status { display: flex; flex-direction: column; gap: 4px; margin: -8px 0 14px; font-size: 13px; color: var(--soft); }
+.ai-status p { margin: 0; }
+.ai-status .limit { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 10px 12px 8px; border: 1.5px solid var(--red); border-radius: 9px; color: var(--red); }
+.ai-status .limit p { flex: 1 1 200px; }
+.ai-status .limit a { padding: 5px 12px 3px; border-radius: 7px; background: var(--pink); color: var(--overprint); text-decoration: none; }
+.ai-status .link { padding: 0; }
+.arrange .ai-status { margin: 0; color: var(--text); }
+.arrange .ai-status a { color: inherit; }
+
+@media (max-width: 760px) {
+  .settings .modal-head { flex-wrap: nowrap; align-items: flex-start; }
+  .ai-status { order: 3; padding: 0 14px; }
+}

@@ -2,9 +2,9 @@
 // and the beat, how the voice sits in the mix, and the shape of the song and
 // its words. Everything here is counted, nothing is an opinion.
 
-import { monoLoss, toneBalance, type Balance } from './dsp/tone'
-import { powerCurve, powerToLufs, type Loudness } from './loudness'
+import { LoudnessMeter } from './loudness'
 import { lyricBlocks, syllables, timeLyrics } from './lyricTiming'
+import type { MasterReport } from './master'
 import { flatten, kindOf, layout, songSeconds, stepSeconds, totalSteps, type Lane, type Project } from './project'
 import { pitchToMidi } from './song'
 import { parseKey } from './theory'
@@ -69,8 +69,9 @@ export interface SectionFacts extends Stretch {
 }
 
 export interface MixFacts {
-  loudness: Omit<Loudness, 'range'> & { range: number }
-  balance: Balance | null
+  /** Loudness, tone and what mastering had to do. */
+  report: MasterReport
+  /** How much quieter the song gets when both speakers become one, dB: 0 for a mono mix, about 3 for a very wide one, more when the sides cancel. */
   monoLoss: number
 }
 
@@ -301,11 +302,20 @@ function gridOffsets(p: Project, starts: VoiceNote[]): { n: VoiceNote; s: number
 // The mix
 // ---------------------------------------------------------------------------
 
+/** Weighted power of every 0.4 seconds, one reading each tenth of a second. */
+function powerCurve({ channels, sampleRate }: Sound): number[] {
+  const meter = new LoudnessMeter(sampleRate, channels.length)
+  meter.push(channels)
+  const { steps } = meter
+  return steps.slice(3).map((_, i) => (steps[i] + steps[i + 1] + steps[i + 2] + steps[i + 3]) / 4)
+}
+const powerToLufs = (power: number) => (power > 0 ? -0.691 + 10 * Math.log10(power) : -Infinity)
+
 const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / (x.length || 1)
 
 /** Loudness of each part of the song and how the voice sits in it, from the voice and the band rendered apart. */
 export function sectionFacts(p: Project, voice: Sound | null, band: Sound | null): { sections: SectionFacts[]; voice: number | null } {
-  const [v, b] = [voice, band].map((s) => (s ? powerCurve(s.channels, s.sampleRate) : []))
+  const [v, b] = [voice, band].map((s) => (s ? powerCurve(s) : []))
   const at = (x: number[], i: number) => x[i] ?? 0
   const loud = (list: number[]) => {
     const s = list.filter((x) => powerToLufs(x) > -60).sort((x, y) => x - y)
@@ -335,8 +345,20 @@ export function sectionFacts(p: Project, voice: Sound | null, band: Sound | null
   return { sections, voice: against(all) ?? null }
 }
 
-export function mixFacts(mix: Sound, loudness: Loudness): MixFacts {
-  return { loudness, balance: toneBalance(mix.channels, mix.sampleRate), monoLoss: monoLoss(mix.channels) }
+/** What is lost when several stereo sounds are played together through one speaker. */
+export function monoLoss(sounds: Sound[]): number {
+  let [one, two] = [0, 0]
+  const n = Math.max(0, ...sounds.map((s) => s.channels[0].length))
+  for (let i = 0; i < n; i++) {
+    let [l, r] = [0, 0]
+    for (const { channels } of sounds) {
+      l += channels[0][i] ?? 0
+      r += (channels[1] ?? channels[0])[i] ?? 0
+    }
+    one += ((l + r) * (l + r)) / 2
+    two += l * l + r * r
+  }
+  return two > 1e-9 ? -10 * Math.log10(Math.max(1e-6, one / two)) : 0
 }
 
 // ---------------------------------------------------------------------------

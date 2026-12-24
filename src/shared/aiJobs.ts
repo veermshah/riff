@@ -31,7 +31,7 @@ export class AiRunner {
   async run<J extends AiJob>(job: J, req: AiJobs[J][0]): Promise<AiJobs[J][1]> {
     if (!Object.hasOwn(RUN, job)) return { ok: false, error: 'Riff does not know how to do that.' }
     const auth = await this.auth()
-    if (!auth) return { ok: false, error: 'Add your Anthropic API key in Settings first.' }
+    if (!auth) return { ok: false, error: 'Connect an AI in Settings first.' }
     this.cancel(job)
     const ctrl = new AbortController()
     this.active.set(job, ctrl)
