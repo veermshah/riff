@@ -118,17 +118,17 @@ export function restoreLocked(song: Song, previous: Song, lockedIds: string[]): 
   return { ...song, tracks }
 }
 
-/** Parse Claude's text output into a validated song, keeping ids and mute state of tracks that survive. */
+/** Parse the AI's text output into a validated song, keeping ids and mute state of tracks that survive. */
 export function parseComposeOutput(text: string, previous: Song, lockedIds: string[] = []): ComposeResult {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { ok: false, error: 'Claude returned something that is not valid JSON. Try again.' }
+    return { ok: false, error: "The answer came back in a form Riff can't read. Try again." }
   }
   const obj = parsed as { message?: unknown; song?: unknown }
   if (!obj || typeof obj !== 'object' || !obj.song) {
-    return { ok: false, error: 'Claude did not return a song. Try again.' }
+    return { ok: false, error: 'No song came back. Try again.' }
   }
   const song = normalizeSong(obj.song)
   const byName = new Map(previous.tracks.map((t) => [t.name.toLowerCase(), t]))

@@ -42,10 +42,15 @@ function createWebApi(): RiffApi {
   const listeners = new Set<(p: AiProgress) => void>()
   let sessionKey: string | null = null
   const getKey = () => store.get(KEY) ?? sessionKey
-  const settings = (): Settings => ({ hasApiKey: !!getKey(), model: store.get(MODEL) || DEFAULT_MODEL })
+  const settings = (): Settings => ({
+    ai: getKey() ? 'anthropic' : null,
+    models: { anthropic: store.get(MODEL) || DEFAULT_MODEL, chatgpt: '' },
+    hasKey: !!getKey(),
+    chatgpt: { account: null, saved: [] }
+  })
   const auth = async (): Promise<AiAuth | null> => {
     const apiKey = getKey()
-    return apiKey ? { provider: 'anthropic', apiKey, model: settings().model, browser: true } : null
+    return apiKey ? { provider: 'anthropic', apiKey, model: settings().models.anthropic, browser: true } : null
   }
   // The AI code (and its SDK) is only downloaded once somebody uses it.
   let runner: Promise<import('@shared/aiJobs').AiRunner> | null = null
