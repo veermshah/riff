@@ -13,6 +13,7 @@ import { demoProject } from './lib/demo'
 import { blankRecord, loadSong, saveSong, type SongRecord } from './lib/library'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { holdSong } from './lib/songLock'
+import { useSyncedSong } from './hooks/useAccount'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
 import { useBacking } from './hooks/useBacking'
 import { progressText, useComposer } from './hooks/useComposer'
@@ -42,6 +43,7 @@ import { ReleaseTab } from './components/ReleaseTab'
 import { SettingsModal } from './components/SettingsModal'
 import { SongSettings } from './components/SongSettings'
 import { StartScreen } from './components/StartScreen'
+import { SyncStatus } from './components/SyncStatus'
 import { WorkStatus, type Job } from './components/WorkStatus'
 
 const TABS: [Tab, string][] = [['write', 'Write'], ['arrange', 'Arrange'], ['record', 'Record'], ['mix', 'Mix'], ['release', 'Release']]
@@ -51,10 +53,12 @@ const MIDI_FILE: FileKind = { label: 'MIDI', ext: ['mid', 'midi'] }
 interface Props {
   record: SongRecord
   hasLibrary: boolean
-  onOpen: (r: SongRecord) => void
+  /** `tab` is the screen to open it on. */
+  onOpen: (r: SongRecord, tab?: Tab) => void
+  startTab?: Tab
 }
 
-export default function App({ record, hasLibrary, onOpen }: Props) {
+export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }: Props) {
   const { project, latest, edit, history, turns, setTurns, saved, unsaved, saveNow, elsewhere, hold } = useProject(record)
   const audio = useAudioPrefs()
   const player = usePlayer(project, audio.prefs)
@@ -77,7 +81,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [settingsOpen, setSettingsOpen] = useState<false | 'settings' | 'setup'>(false)
   const retry = useRef<(() => void) | null>(null)
 
-  const [tab, setTab] = useState<Tab>('arrange')
+  const [tab, setTab] = useState<Tab>(startTab)
   const [selected, setSelected] = useState<string | null>(null)
   const [scope, setScope] = useState<'song' | 'section'>('song')
   const [showKeys, setShowKeys] = useState(false)
@@ -93,6 +97,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
 
   useConnector({ latest, edit, recording: recorder.busy, elsewhere, flash })
+  useSyncedSong({ record, latest, turns, edit, hold, elsewhere, recording: recorder.busy, flash, moveTo: (copy) => onOpen(copy, tab) })
 
   const composer = useComposer({
     latest, edit, turns, setTurns, settings, whenIdle: recorder.whenIdle,
@@ -301,6 +306,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         )}
         <SongSettings project={project} edit={edit} disabled={recorder.busy} />
         {started && saved && !atRisk && !elsewhere && <span className="saved" title="Your song is saved on this computer automatically">Saved</span>}
+        <SyncStatus onOpen={() => setSettingsOpen('settings')} />
         <span className="spacer" />
         <button onClick={history.undo} disabled={!history.canUndo || recorder.busy} className="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><UndoIcon /></button>
         <button onClick={history.redo} disabled={!history.canRedo || recorder.busy} className="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><RedoIcon /></button>

@@ -31,7 +31,7 @@ export class AccountError extends SyncError {
   }
 }
 
-export interface AccountApi extends Remote {
+export interface AccountApi {
   /** Who is signed in, asked of the server. Null when nobody is any more. */
   me(): Promise<AccountUser | null>
   /** Sends a code to the address. */
@@ -45,7 +45,21 @@ export interface AccountApi extends Remote {
   reset(email: string, code: string, password: string): Promise<AccountUser>
   /** Deletes the account and everything stored in it. */
   remove(password: string): Promise<void>
+  /**
+   * The songs and notes, as in `Remote`. `account` is whose they should be: if
+   * somebody else has signed in meanwhile, in another window say, nothing happens.
+   */
+  heads(account: string, table: Table): Promise<Head[]>
+  read(account: string, table: Table, id: string): Promise<Row | null>
+  write(account: string, table: Table, id: string, base: number | null, item: Parcel | null): Promise<number | null>
 }
+
+/** One account's side of the sync. */
+export const remoteOf = (api: AccountApi, account: string): Remote => ({
+  heads: (table) => api.heads(account, table),
+  read: (table, id) => api.read(account, table, id),
+  write: (table, id, base, item) => api.write(account, table, id, base, item)
+})
 
 export const MIN_PASSWORD = 8
 export const MAX_PASSWORD = 128
@@ -99,8 +113,8 @@ const PAGE = 1000
 
 export function accountClient({ config, fetch, jar, now = Date.now }: Options): AccountApi {
   /** A short-lived pass for the songs, in memory only. */
-  let pass: { token: string; until: number } | null = null
-  let asking: Promise<string> | null = null
+  let pass: Pass | null = null
+  let asking: Promise<Pass> | null = null
   /** Goes up whenever somebody signs in or out, so a late answer can't bring the last one back. */
   let session = 0
 
@@ -145,26 +159,26 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
   }
 
   /** Everyone who needs a pass waits for the same one. */
-  function token(rejected?: string): Promise<string> {
-    if (pass && pass.token !== rejected && pass.until - now() > 60_000) return Promise.resolve(pass.token)
+  function token(rejected?: string): Promise<Pass> {
+    if (pass && pass.token !== rejected && pass.until - now() > 60_000) return Promise.resolve(pass)
     if (asking) return asking
     const mine = session
     const ask = auth<{ token?: unknown } | null>('GET', 'token').then((r) => {
       if (typeof r?.token !== 'string') throw new AccountError('signed-out', SAY.signedOut)
       if (mine !== session) throw new AccountError('signed-out', SAY.signedOut)
       // How long it lasts, counted from now: this computer's clock may be wrong.
-      const { iat, exp } = claims(r.token)
-      pass = { token: r.token, until: now() + Math.max(0, exp - iat) * 1000 }
-      return r.token
+      const { iat, exp, sub } = claims(r.token)
+      return (pass = { token: r.token, user: sub, until: now() + Math.max(0, exp - iat) * 1000 })
     }).finally(() => { if (asking === ask) asking = null })
     asking = ask
     return ask
   }
 
-  async function data<T>(method: string, path: string, body?: object): Promise<T> {
+  async function data<T>(account: string, method: string, path: string, body?: object): Promise<T> {
     let rejected: string | undefined
     for (;;) {
-      const t = await token(rejected)
+      const { token: t, user } = await token(rejected)
+      if (user !== account) throw new AccountError('signed-out', SAY.signedOut)
       const { status, body: said } = await send(`${config.dataUrl}/${path}`, {
         method,
         headers: { authorization: `Bearer ${t}`, ...(body ? { 'content-type': 'application/json', prefer: 'return=representation' } : {}) },
@@ -245,23 +259,23 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
       jar?.set(null)
     },
 
-    async heads(table) {
+    async heads(account, table) {
       const all: Head[] = []
       for (;;) {
-        const page = await data<Record<string, unknown>[]>('GET', `${table}?select=id,revision,deleted_at&order=id&limit=${PAGE}&offset=${all.length}`)
+        const page = await data<Record<string, unknown>[]>(account, 'GET', `${table}?select=id,revision,deleted_at&order=id&limit=${PAGE}&offset=${all.length}`)
         all.push(...page.map((r) => ({ id: String(r.id), revision: Number(r.revision), deleted: r.deleted_at !== null })))
         if (page.length < PAGE) return all
       }
     },
-    async read(table, id) {
-      const [r] = await data<Record<string, unknown>[]>('GET', `${table}?select=id,revision,deleted_at,updated_at,device,data&id=eq.${encodeURIComponent(id)}`)
+    async read(account, table, id) {
+      const [r] = await data<Record<string, unknown>[]>(account, 'GET', `${table}?select=id,revision,deleted_at,updated_at,device,data&id=eq.${encodeURIComponent(id)}`)
       return r ? row(r) : null
     },
-    async write(table, id, base, item) {
+    async write(account, table, id, base, item) {
       const values = item ? { title: item.title, data: item.data, device: deviceOf(item) } : { data: null }
       const [r] = base === null
-        ? await data<{ revision: number }[]>('POST', `${table}?select=revision`, { id, ...values })
-        : await data<{ revision: number }[]>('PATCH', `${table}?id=eq.${encodeURIComponent(id)}&revision=eq.${base}&select=revision`, values)
+        ? await data<{ revision: number }[]>(account, 'POST', `${table}?select=revision`, { id, ...values })
+        : await data<{ revision: number }[]>(account, 'PATCH', `${table}?id=eq.${encodeURIComponent(id)}&revision=eq.${base}&select=revision`, values)
       return r ? Number(r.revision) : null
     }
   }
@@ -269,12 +283,19 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
 
 const deviceOf = (p: Parcel) => (typeof p.data.device === 'string' ? p.data.device.slice(0, 60) : '')
 
-const claims = (token: string): { iat: number; exp: number } => {
+interface Pass {
+  token: string
+  /** The account it opens. */
+  user: string
+  until: number
+}
+
+const claims = (token: string): { iat: number; exp: number; sub: string } => {
   try {
-    const c = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { iat?: number; exp?: number }
-    return { iat: c.iat ?? 0, exp: c.exp ?? 0 }
+    const c = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { iat?: number; exp?: number; sub?: string }
+    return { iat: c.iat ?? 0, exp: c.exp ?? 0, sub: c.sub ?? '' }
   } catch {
-    return { iat: 0, exp: 0 }
+    return { iat: 0, exp: 0, sub: '' }
   }
 }
 
@@ -323,7 +344,8 @@ const parcel = (v: unknown) => {
 /** Everything the page may ask for, and what each part has to look like. */
 const ASKS: { [K in keyof AccountApi]: ((v: unknown) => boolean)[] } = {
   me: [], signUp: [email, password], resend: [email], confirm: [email, code, password], signIn: [email, password], signOut: [],
-  forgot: [email], reset: [email, code, password], remove: [password], heads: [table], read: [table, id], write: [table, id, base, parcel]
+  forgot: [email], reset: [email, code, password], remove: [password],
+  heads: [id, table], read: [id, table, id], write: [id, table, id, base, parcel]
 }
 
 /** Answer a request from the page. Never throws, and never says more than who is signed in. */

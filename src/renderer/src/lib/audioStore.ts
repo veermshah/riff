@@ -51,6 +51,10 @@ export async function getAudio(id: string, kind: AudioKind): Promise<StoredAudio
   return v.channels?.length ? { sampleRate: v.sampleRate, channels: v.channels } : null
 }
 
+/** Every take whose sound is on this computer. */
+export const storedTakes = async (): Promise<Set<string>> =>
+  new Set([...(await audio.keys()), ...held.keys()].flatMap((key) => (/:(raw|out)$/.test(key) ? [key.replace(/:\w+$/, '')] : [])))
+
 export const putExtra = (id: string, name: string, value: unknown) => audio.put(`${id}:${name}`, value)
 export const getExtra = async <T>(id: string, name: string) => (await audio.get(`${id}:${name}`)) as T | null
 

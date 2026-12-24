@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { cloneProject, songSeconds } from '@shared/project'
 import { copyAudio } from '../lib/audioStore'
 import { ago, clock } from '../lib/format'
-import { deleteSong, listSongs, saveSong, type SongRecord } from '../lib/library'
+import { useAccount } from '../hooks/useAccount'
+import { deleteSong, listSongs, loadSong, onSongs, saveSong, type SongRecord } from '../lib/library'
 import { CloseIcon } from './Icons'
 
 interface Props {
@@ -19,7 +20,14 @@ export function LibraryModal({ openId, onOpen, onNew, onOpenFile, onClose }: Pro
   const [deleting, setDeleting] = useState<string | null>(null)
 
   const refresh = () => void listSongs().then(setSongs)
-  useEffect(refresh, [])
+  useEffect(() => {
+    refresh()
+    // Songs can also arrive from another computer while you look.
+    return onSongs((_id, synced) => { if (synced) refresh() })
+  }, [])
+  const { user } = useAccount()
+  // The list may be a moment behind the song itself.
+  const openFresh = async (r: SongRecord) => onOpen((await loadSong(r.project.id)) ?? r)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -46,13 +54,13 @@ export function LibraryModal({ openId, onOpen, onNew, onOpenFile, onClose }: Pro
         <ul className="songs">
           {songs?.map((r) => (
             <li key={r.project.id} className={r.project.id === openId ? 'on' : ''}>
-              <button className="song" onClick={() => (r.project.id === openId ? onClose() : onOpen(r))}>
+              <button className="song" onClick={() => (r.project.id === openId ? onClose() : void openFresh(r))}>
                 <strong>{r.project.title}</strong>
                 <span>{clock(songSeconds(r.project))} · {r.project.bpm} BPM · {r.project.key} · {r.project.id === openId ? 'open now' : `changed ${ago(r.updatedAt)}`}</span>
               </button>
               {deleting === r.project.id ? (
                 <>
-                  <button className="danger" onClick={() => void deleteSong(r.project.id).then(() => { setDeleting(null); refresh() })}>Delete for good</button>
+                  <button className="danger" onClick={() => void deleteSong(r.project.id).then(() => { setDeleting(null); refresh() })}>{user ? 'Delete on all your computers' : 'Delete for good'}</button>
                   <button onClick={() => setDeleting(null)}>Keep</button>
                 </>
               ) : (

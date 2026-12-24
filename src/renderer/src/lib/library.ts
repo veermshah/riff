@@ -3,6 +3,7 @@ import type { ChatTurn } from '@shared/ipc'
 import { pruneAudio } from './audioStore'
 import { store as local } from './api'
 import { store } from './db'
+import { keptSongs, rememberDeleted } from './syncStore'
 
 // Every song you've made, kept in this browser or app. The song you had open
 // last is the one that opens next time.
@@ -31,9 +32,20 @@ const clean = (raw: unknown): SongRecord | null => {
 
 export const blankRecord = (project: Project = emptyProject()): SongRecord => ({ project, turns: [], updatedAt: Date.now() })
 
-export const saveSong = (r: SongRecord, opened = true) => {
+const listeners = new Set<(id: string, synced: boolean) => void>()
+
+/** Called after a song was saved or deleted here, or (`synced`) brought up to date from the account. */
+export const onSongs = (cb: (id: string, synced: boolean) => void) => {
+  listeners.add(cb)
+  return () => { listeners.delete(cb) }
+}
+const changed = (id: string, synced = false) => listeners.forEach((l) => l(id, synced))
+
+export const saveSong = async (r: SongRecord, opened = true) => {
   if (opened) local.set(LAST, r.project.id)
-  return songs.put(r.project.id, { ...r, turns: cleanTurns(r.turns) })
+  const ok = await songs.put(r.project.id, { ...r, turns: cleanTurns(r.turns) })
+  changed(r.project.id)
+  return ok
 }
 
 /**
@@ -56,7 +68,25 @@ export async function takeIsSaved(song: string, take: string, open: () => boolea
 }
 
 export const loadSong = async (id: string) => clean(await songs.get(id))
-export const deleteSong = (id: string) => songs.delete(id)
+export async function deleteSong(id: string) {
+  // Written down first, so other computers hear that this was on purpose.
+  await rememberDeleted('songs', id)
+  const ok = await songs.delete(id)
+  changed(id)
+  return ok
+}
+export const songIds = () => songs.keys()
+
+/** For syncing: swap in another version of a song (null removes it) if `same` agrees with what is stored now. */
+export async function swapSong(id: string, same: (now: SongRecord | null) => boolean, next: SongRecord | null): Promise<'done' | 'changed' | 'failed'> {
+  let agreed = false
+  const ok = await songs.change(id, (raw) => {
+    agreed = same(clean(raw))
+    return agreed ? next : undefined
+  })
+  if (ok && agreed) changed(id, true)
+  return !ok ? 'failed' : agreed ? 'done' : 'changed'
+}
 
 /** All songs, most recently changed first. */
 export const listSongs = async (): Promise<SongRecord[]> =>
@@ -82,7 +112,9 @@ export async function openLibrary(): Promise<SongRecord> {
   const adopted = await adoptAutosave()
   const all = await listSongs()
   // Without a readable library there is no telling what is in use, so nothing is cleared.
-  if (all.length) void pruneAudio([...all, ...(adopted ? [adopted] : [])].flatMap((r) => audioIds(r.project)))
+  // Recordings that another computer dropped from a song are kept until they are deleted here.
+  const kept = await keptSongs()
+  if (all.length && kept) void pruneAudio([...all, ...kept, ...(adopted ? [adopted] : [])].flatMap((r) => audioIds(r.project)))
   const last = local.get(LAST)
   return adopted ?? all.find((r) => r.project.id === last) ?? blankRecord()
 }

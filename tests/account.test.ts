@@ -3,7 +3,7 @@ import { accountClient, AccountError, accountThrough, answerAccount, type Accoun
 import { ACCOUNT, accountHosts, accountsOn, type AccountConfig } from '@shared/accountConfig'
 
 const config: AccountConfig = { authUrl: 'https://auth.test/neondb/auth', dataUrl: 'https://data.test/rest/v1', origin: 'https://riff.test' }
-const jwt = (iat: number, exp: number, n = 0) => `h.${btoa(JSON.stringify({ iat, exp, n }))}.s`
+const jwt = (iat: number, exp: number, n = 0) => `h.${btoa(JSON.stringify({ iat, exp, n, sub: 'u1' }))}.s`
 
 interface Call { method: string; path: string; headers: Record<string, string>; body: Record<string, unknown> | null }
 type Answer = { status?: number; body?: unknown; cookies?: string[] } | 'down'
@@ -45,7 +45,7 @@ describe('signing in on the desktop', () => {
     const d = desktop({ 'GET /songs': { body: [] } })
     expect(await d.client.signIn(user.email, 'password-1')).toEqual(user)
     expect(d.cookie()).toBe(`${SESSION}=abc.def`)
-    await d.client.heads('songs')
+    await d.client.heads('u1', 'songs')
     const [signIn, token, songs] = d.calls
     expect(signIn.headers.origin).toBe(config.origin)
     expect(token.headers.cookie).toBe(`${SESSION}=abc.def`)
@@ -71,13 +71,13 @@ describe('signing in on the desktop', () => {
     let n = 0
     const d = desktop({ 'GET /token': () => ({ body: { token: jwt(100, 1000, ++n) } }), 'GET /songs': { body: [] } })
     d.setCookie(`${SESSION}=x`)
-    await Promise.all([d.client.heads('songs'), d.client.heads('songs'), d.client.heads('songs')])
+    await Promise.all([d.client.heads('u1', 'songs'), d.client.heads('u1', 'songs'), d.client.heads('u1', 'songs')])
     expect(n).toBe(1)
     d.wait(800_000)
-    await d.client.heads('songs')
+    await d.client.heads('u1', 'songs')
     expect(n).toBe(1)
     d.wait(60_000)
-    await d.client.heads('songs')
+    await d.client.heads('u1', 'songs')
     expect(n).toBe(2)
   })
 
@@ -85,7 +85,7 @@ describe('signing in on the desktop', () => {
     let n = 0
     const d = desktop({ 'GET /token': () => ({ body: { token: jwt(100, 1000, ++n) } }), 'GET /songs': { status: 401, body: { code: 'PGRST301' } } })
     d.setCookie(`${SESSION}=x`)
-    expect(await trouble(d.client.heads('songs'))).toBe('signed-out')
+    expect(await trouble(d.client.heads('u1', 'songs'))).toBe('signed-out')
     expect(n).toBe(2)
   })
 
@@ -135,27 +135,36 @@ describe('songs in the account', () => {
   it('writes only over the revision it knows', async () => {
     const d = signedIn({ 'PATCH /songs?id=eq.a%26b%2Cc&revision=eq.3': { body: [{ revision: 4 }] }, 'PATCH /songs?id=eq.a%26b%2Cc&revision=eq.2': { body: [] }, 'POST /songs': { status: 409, body: { code: '23505' } } })
     const item = { title: 'T', data: { v: 1, device: 'MacBook' } }
-    expect(await d.client.write('songs', 'a&b,c', 3, item)).toBe(4)
+    expect(await d.client.write('u1', 'songs', 'a&b,c', 3, item)).toBe(4)
     expect(d.calls.at(-1)!.body).toEqual({ title: 'T', data: item.data, device: 'MacBook' })
-    expect(await d.client.write('songs', 'a&b,c', 2, item)).toBeNull()
-    expect(await d.client.write('songs', 'a&b,c', null, item)).toBeNull()
-    await d.client.write('songs', 'a&b,c', 3, null)
+    expect(await d.client.write('u1', 'songs', 'a&b,c', 2, item)).toBeNull()
+    expect(await d.client.write('u1', 'songs', 'a&b,c', null, item)).toBeNull()
+    await d.client.write('u1', 'songs', 'a&b,c', 3, null)
     expect(d.calls.at(-1)!.body).toEqual({ data: null })
   })
 
   it('reads long lists a page at a time', async () => {
     const all = Array.from({ length: 1500 }, (_, i) => ({ id: `s${i}`, revision: 1, deleted_at: i ? null : 'x' }))
     const d = signedIn({ 'GET /songs': (c) => ({ body: all.slice(+/offset=(\d+)/.exec(c.path)![1]).slice(0, 1000) }) })
-    const heads = await d.client.heads('songs')
+    const heads = await d.client.heads('u1', 'songs')
     expect(heads).toHaveLength(1500)
     expect(heads.slice(0, 2).map((h) => h.deleted)).toEqual([true, false])
   })
 
   it('knows a song that is too big from an account that is full or gone', async () => {
-    const fails = (status: number, code: string) => trouble(signedIn({ 'POST /songs': { status, body: { code } } }).client.write('songs', 'x', null, { title: '', data: {} }))
+    const fails = (status: number, code: string) => trouble(signedIn({ 'POST /songs': { status, body: { code } } }).client.write('u1', 'songs', 'x', null, { title: '', data: {} }))
     expect(await fails(400, '23514')).toBe('too-big')
     expect(await fails(413, 'PT413')).toBe('full')
     expect(await fails(409, '23503')).toBe('signed-out')
+  })
+})
+
+describe('two accounts on one computer', () => {
+  it("never puts one person's songs in another's account", async () => {
+    const d = desktop({ 'GET /songs': { body: [] }, 'POST /songs': { body: [{ revision: 1 }] } })
+    d.setCookie(`${SESSION}=x`)
+    expect(await trouble(d.client.write('somebody-else', 'songs', 'x', null, { title: '', data: {} }))).toBe('signed-out')
+    expect(d.calls.map((c) => c.path)).toEqual(['/token'])
   })
 })
 
@@ -175,8 +184,8 @@ describe('what the page may ask of the main process', () => {
 
   it('refuses anything that is not a proper request', async () => {
     const bad: [unknown, unknown][] = [
-      ['constructor', []], ['token', []], ['signIn', ['a']], ['signIn', [{}, 'x']], ['heads', ['user']], ['read', ['songs', '']], ['read', ['songs', 'x'.repeat(81)]],
-      ['write', ['songs', 'x', 0, null]], ['write', ['songs', 'x', '1&id=eq.y', null]], ['write', ['songs', 'x', 1, { title: 1, data: {} }]], ['confirm', ['a@b.c', '12 34', 'x']], ['me', 'nope'], [null, []]
+      ['constructor', []], ['token', []], ['signIn', ['a']], ['signIn', [{}, 'x']], ['heads', ['u', 'user']], ['heads', ['songs']], ['read', ['u', 'songs', '']], ['read', ['u', 'songs', 'x'.repeat(81)]],
+      ['write', ['u', 'songs', 'x', 0, null]], ['write', ['u', 'songs', 'x', '1&id=eq.y', null]], ['write', ['u', 'songs', 'x', 1, { title: 1, data: {} }]], ['confirm', ['a@b.c', '12 34', 'x']], ['me', 'nope'], [null, []]
     ]
     for (const [what, args] of bad) expect((await answerAccount(client, what, args)).ok, JSON.stringify([what, args])).toBe(false)
     expect(calls).toEqual([])
@@ -184,9 +193,9 @@ describe('what the page may ask of the main process', () => {
 
   it('passes answers and trouble through whole', async () => {
     const through = accountThrough((what, args) => answerAccount(client, what, args))
-    expect(await through.read('songs', 'x')).toBeNull()
+    expect(await through.read('u1', 'songs', 'x')).toBeNull()
     const failing = accountThrough(async () => ({ ok: false, trouble: 'full', error: 'Your account is full.' }))
-    const err = await failing.heads('songs').catch((e: AccountError) => e)
+    const err = await failing.heads('u1', 'songs').catch((e: AccountError) => e)
     expect(err).toBeInstanceOf(AccountError)
     expect((err as AccountError).kind).toBe('full')
   })

@@ -304,6 +304,8 @@ async function settle<T>(c: Collection<T>, remote: Remote, id: string, first: He
       if (kept.outcome === 'busy') return wait(report, id, copy)
       if (kept.outcome === 'changed') continue
       copy = { title: kept.title ?? '', from: row?.device ?? '' }
+      // Safe under another name now, so what is still here may go. Stopping at this point doesn't make a second copy.
+      await c.marks.set(id, { revision: mark?.revision ?? 0, print: here! })
     }
     // A deletion can be taken without having fetched a row.
     const from = row ?? { ...head!, data: null, device: '', updatedAt: 0 }
