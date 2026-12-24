@@ -169,6 +169,9 @@ export class Engine {
   /** Current position in (fractional) steps as heard now, or -1 when stopped or still counting in. */
   position = (): number => this.seq.position(this.context.immediate())
 
+  /** Like position, but running up to the start during a count-in; null when stopped. */
+  approach = (): number | null => this.seq.approach(this.context.immediate())
+
   /** The clicks' own volume, 0..1. */
   setClickVolume(v: number) {
     this.clicks.volume.value = v <= 0 ? -Infinity : 20 * Math.log10(v) - 2

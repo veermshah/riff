@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Project } from '@shared/project'
 import { songFacts } from '@shared/songwriter'
 import { sectionsToText, userLines, type LyricSection } from '@shared/lyrics'
+import { lyricRoom, misfits } from '@shared/singPlan'
+import { countSyllables } from '@shared/syllables'
 import { api } from '../lib/api'
 import { progressText, useAiProgress } from '../hooks/useComposer'
 import { useSongJob } from '../hooks/useSongJob'
 import { notesOf } from '../lib/notebook'
+import { LyricFit } from './LyricFit'
 
 interface Props {
   project: Project
@@ -41,6 +44,8 @@ interface Draft {
   message: string
   missing: string[]
   instruction: string
+  /** Lines it was asked to make easier to sing. */
+  easier?: string[]
   /** The lyrics it was written from. */
   given: string
 }
@@ -51,12 +56,15 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
   const { busy, error, result: draft, run: work, set: setDraft } = useSongJob<Draft>('lyrics', project.id)
   const progress = useAiProgress('writeLyrics', busy)
 
-  const run = (instruction: string) => {
+  const room = useMemo(() => lyricRoom(project), [project])
+  const long = useMemo(() => new Set((draft ? misfits(draft.sections, room, project.bpm) : []).map((m) => `${m.section}:${m.line}`)), [draft, room, project.bpm])
+
+  const run = (instruction: string, easier?: string[]) => {
     if (busy || !instruction.trim()) return
     const { lyrics, idea } = project
     void work(async () => {
-      const res = await api.ai('writeLyrics', { lyrics, instruction, keepMine, song: songFacts(project), idea, notes: await notesOf(idea) })
-      return res.ok ? { ok: true, result: { sections: res.sections, message: res.message, missing: res.missing, instruction, given: lyrics } } : res
+      const res = await api.ai('writeLyrics', { lyrics, instruction, keepMine, easier, song: songFacts(project), room: lyricRoom(project), idea, notes: await notesOf(idea) })
+      return res.ok ? { ok: true, result: { sections: res.sections, message: res.message, missing: res.missing, instruction, easier, given: lyrics } } : res
     })
   }
 
@@ -79,6 +87,12 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
           placeholder={PLACEHOLDER}
           spellCheck
           onChange={(e) => onType(e.target.value)}
+        />
+        <LyricFit
+          project={project}
+          busy={busy}
+          onEasier={canCompose ? (lines) => run('Make the lines that are too fast easier to sing.', lines) : null}
+          onPractise={onOpenVocals}
         />
         {!canCompose ? (
           <div className="lyrics-key">
@@ -138,7 +152,10 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
                 <div key={i} className="draft-section">
                   <div className="draft-label">[{s.label}]</div>
                   {s.lines.map((l, j) => (
-                    <div key={j} className={`draft-line${l.mine ? ' mine' : ' new'}`}>{l.text}</div>
+                    <div key={j} className={`draft-line${l.mine ? ' mine' : ' new'}`}>
+                      {l.text}
+                      <span className={`beats${long.has(`${i}:${j}`) ? ' fast' : ''}`} title={long.has(`${i}:${j}`) ? 'More syllables than there is time to sing comfortably' : 'Syllables'}>{countSyllables(l.text)}{long.has(`${i}:${j}`) ? ', fast' : ''}</span>
+                    </div>
                   ))}
                 </div>
               ))}
@@ -147,7 +164,7 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
               <span className="legend"><span className="sw new" /> AI <span className="sw mine" /> You</span>
               <span className="spacer" />
               <button onClick={() => setDraft(null)}>Discard</button>
-              <button onClick={() => run(draft.instruction)}>Try again</button>
+              <button onClick={() => run(draft.instruction, draft.easier)}>Try again</button>
               <button
                 className="primary"
                 onClick={() => {
