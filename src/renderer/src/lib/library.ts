@@ -36,6 +36,25 @@ export const saveSong = (r: SongRecord, opened = true) => {
   return songs.put(r.project.id, { ...r, turns: cleanTurns(r.turns) })
 }
 
+/**
+ * Whether the song on disk now has this take, so a recording's safety copy can
+ * go. Gives up when the song closes or can't be saved.
+ */
+export async function takeIsSaved(song: string, take: string, open: () => boolean): Promise<boolean> {
+  // A save already under way doesn't have it yet.
+  const since = Date.now() + 100
+  for (let i = 0; i < 40; i++) {
+    const still = open()
+    const r = await loadSong(song)
+    if (r && audioIds(r.project).includes(take)) return true
+    if (!still) return false
+    // Saved since, without it: the recording was undone or deleted.
+    if (r && r.updatedAt > since) return true
+    await new Promise((done) => setTimeout(done, 250))
+  }
+  return false
+}
+
 export const loadSong = async (id: string) => clean(await songs.get(id))
 export const deleteSong = (id: string) => songs.delete(id)
 

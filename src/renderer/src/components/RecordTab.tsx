@@ -81,8 +81,8 @@ export function RecordTab(props: Props) {
           </span>
           <div className="rec-range">
             {region
-              ? <button className="link" onClick={() => player.setRegion(null)}><CloseIcon /> Clear selection</button>
-              : <button className="link" onClick={() => player.setRegion([slot.from, slot.to])}>Only the {slot.section.name}</button>}
+              ? <button className="link" disabled={recorder.busy} onClick={() => player.setRegion(null)}><CloseIcon /> Clear selection</button>
+              : <button className="link" disabled={recorder.busy} onClick={() => player.setRegion([slot.from, slot.to])}>Only the {slot.section.name}</button>}
             <label className="check" title="Goes round and round, and keeps every pass as its own take">
               <input type="checkbox" checked={loop} disabled={recorder.busy} onChange={(e) => {
                 setLoop(e.target.checked)

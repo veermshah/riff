@@ -314,7 +314,7 @@ async function composeWhole(ai: AiContext, req: ComposeSongRequest, stage: OnSta
   if (!planned.ok) return planned
   const plan = normalizePlan(planned.data, req.project)
   if (!plan.sections.length || !plan.parts.length) return { ok: false, error: 'The plan came back empty. Try again.' }
-  return writePlan(ai, applyPlan(req.project, plan), plan, req.prompt, stage)
+  return writePlan(ai, req.project, plan, req.prompt, stage)
 }
 
 const GUIDE = 'Vocal'
@@ -335,15 +335,15 @@ async function composeMelody(ai: AiContext, req: ComposeSongRequest, stage: OnSt
     })),
     order: layout(p).map((l) => l.section.name)
   }
-  const res = await writePlan(ai, applyPlan(frozen, plan), plan, req.prompt, stage, true)
+  const res = await writePlan(ai, frozen, plan, req.prompt, stage, true)
   if (!res.ok) return res
   if (!res.project.parts.some(isGuide)) return { ok: false, error: 'No melody came back. Try again.' }
   return { ...res, project: { ...res.project, parts: res.project.parts.map((x) => ({ ...x, locked: held.has(x.id) })) } }
 }
 
 /** Write the first new section, then the others side by side with that one to follow. */
-async function writePlan(ai: AiContext, planned: Project, plan: SongPlan, prompt: string, stage: OnStage, emptyIsFine = false): Promise<ComposeSongResult> {
-  let project = planned
+async function writePlan(ai: AiContext, was: Project, plan: SongPlan, prompt: string, stage: OnStage, emptyIsFine = false): Promise<ComposeSongResult> {
+  let project = applyPlan(was, plan)
   const free = project.parts.some((x) => !x.locked)
   // The chorus sets up everything else, so it goes first.
   const todo = free ? plan.sections.filter((s) => s.write && project.sections.some((x) => same(x.name, s.name))) : []
@@ -351,6 +351,15 @@ async function writePlan(ai: AiContext, planned: Project, plan: SongPlan, prompt
   const kept = project.sections.filter((s) => plan.sections.some((x) => !x.write && same(x.name, s.name))).slice(0, 2)
   const failed: string[] = []
   let finished = 0
+
+  /** What a section played before, for when its rewrite doesn't arrive. */
+  const before = (s: PlanSection): Section['notes'] => {
+    const old = was.sections.find((x) => same(x.name, s.name))
+    return Object.fromEntries(project.parts.flatMap((part) => {
+      const notes = cleanNotes(old?.notes[part.id] ?? [], part.instrument, s.bars * STEPS_PER_BAR)
+      return notes.length ? [[part.id, notes]] : []
+    }))
+  }
 
   // Several sections write at once; the progress line shows their total.
   const counts = new Map<string, number>()
@@ -364,11 +373,11 @@ async function writePlan(ai: AiContext, planned: Project, plan: SongPlan, prompt
     }
     const res = await writeSection(sub, project, plan, s, done, prompt, emptyIsFine)
     finished++
-    if (res.ok) {
-      const heldIds = new Set(project.parts.filter((x) => x.locked).map((x) => x.id))
-      const fill = (x: Section): Section => ({ ...x, notes: { ...Object.fromEntries(Object.entries(x.notes).filter(([id]) => heldIds.has(id))), ...res.notes } })
-      project = { ...project, sections: project.sections.map((x) => (same(x.name, s.name) ? fill(x) : x)) }
-    } else failed.push(s.name)
+    if (!res.ok) failed.push(s.name)
+    const notes = res.ok ? res.notes : before(s)
+    const heldIds = new Set(project.parts.filter((x) => x.locked).map((x) => x.id))
+    const fill = (x: Section): Section => ({ ...x, notes: { ...notes, ...Object.fromEntries(Object.entries(x.notes).filter(([id]) => heldIds.has(id))) } })
+    project = { ...project, sections: project.sections.map((x) => (same(x.name, s.name) ? fill(x) : x)) }
     if (finished < todo.length) stage(`Wrote ${finished} of ${todo.length} sections`)
     return res
   }

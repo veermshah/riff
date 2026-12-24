@@ -353,17 +353,66 @@ export function joinClips(clips: Clip[], stepSec: number): Clip[] {
   return out
 }
 
+const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+const find = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id)
+
 /**
- * A finished rewrite, put into the song as it is by then. Words typed, takes
- * recorded and settings changed meanwhile are newer than what the AI was given.
+ * A finished rewrite, put into the song as it is by then. `given` is what the
+ * AI was working from: anything the musician has changed since then is newer
+ * than the rewrite, so it stays.
  */
-export function adoptRewrite(p: Project, written: Project): Project {
-  const { lanes } = relayout(p, { sections: written.sections, slots: written.slots })
+export function adoptRewrite(p: Project, written: Project, given: Project = p): Project {
+  const pick = <K extends 'title' | 'bpm' | 'key' | 'swing'>(k: K): Project[K] => (sameValue(p[k], given[k]) ? written[k] : p[k])
+  const touched = (id: string) => p.sections.some((s) => !sameValue(s.notes[id], find(given.sections, s.id)?.notes[id]))
+
+  const parts = written.parts.flatMap((w): Part[] => {
+    const was = find(given.parts, w.id)
+    const now = find(p.parts, w.id)
+    if (!was) return [w]
+    if (!now) return []
+    const changes = Object.entries(now).filter(([k, v]) => !sameValue(v, was[k as keyof Part]))
+    return [{ ...w, ...Object.fromEntries(changes) }]
+  })
+  for (const now of p.parts) {
+    if (!find(parts, now.id) && (!find(given.parts, now.id) || touched(now.id))) parts.push(now)
+  }
+  // With too many instruments, the musician's own come first.
+  while (parts.length > MAX_PARTS) {
+    const extra = parts.filter((x) => !find(p.parts, x.id)).at(-1)
+    if (!extra) break
+    parts.splice(parts.indexOf(extra), 1)
+  }
+
+  const sections = written.sections.map((w): Section => {
+    const was = find(given.sections, w.id)
+    const now = find(p.sections, w.id)
+    const notes: Section['notes'] = {}
+    for (const part of parts) {
+      const mine = was && now && !sameValue(now.notes[part.id], was.notes[part.id])
+      const list = mine ? cleanNotes(now.notes[part.id] ?? [], part.instrument, w.bars * STEPS_PER_BAR) : (w.notes[part.id] ?? [])
+      if (list.length) notes[part.id] = list
+    }
+    return { ...w, name: was && now && now.name !== was.name ? now.name : w.name, notes }
+  })
+  // Sections added or split off meanwhile keep their place.
+  const slots = [...written.slots]
+  p.slots.forEach((slot, i) => {
+    const was = find(given.slots, slot.id)
+    if (was?.section === slot.section) return
+    const at = slots.findIndex((s) => s.id === (was ? slot.id : p.slots[i - 1]?.id))
+    if (was && at < 0) return
+    if (was) slots[at] = slot
+    else slots.splice(i === 0 ? 0 : at < 0 ? slots.length : at + 1, 0, slot)
+    const own = find(p.sections, slot.section)
+    if (own && !find(sections, own.id)) sections.push(own)
+  })
+
+  const placed = relayout(p, { sections, slots })
   // Singing can't follow a new tempo or key.
   const sung = p.lanes.some((l) => l.clips.length)
   return {
-    ...p, title: written.title, swing: written.swing, sections: written.sections, slots: written.slots, parts: written.parts, lanes,
-    bpm: sung ? p.bpm : written.bpm, key: sung ? p.key : written.key
+    ...placed, parts, title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
+    ...(written.ai?.notes ? { ai: { ...p.ai, notes: true } } : {})
   }
 }
 

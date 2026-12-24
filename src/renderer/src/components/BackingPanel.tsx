@@ -48,7 +48,7 @@ export function BackingPanel({ onImport }: { onImport: () => void }) {
         <button className={`backing-open${open ? ' on' : ''}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? 'Close' : lane ? 'Make more backing music' : 'Make backing music with AI'}
         </button>
-        {work ? <Working work={work} onCancel={backing.cancel} />
+        {work ? <Working work={work} elsewhere={work.song !== project.id} onCancel={backing.cancel} />
           : !lane && !project.bandMuted && <span className="backing-hint">A full band in any style, in time with your song, to sing over.</span>}
         <span className="spacer" />
         {(lane || project.bandMuted) && (
@@ -82,10 +82,11 @@ const STAGES: Record<BackingWork['stage'], string> = {
   loading: 'Loading the music model. The first time it is downloaded too, which can take an hour',
   making: 'Playing',
   fetching: 'Bringing it back',
-  fitting: 'Lining it up with your song'
+  fitting: 'Lining it up with your song',
+  holding: 'Ready. It goes into your song when you stop recording'
 }
 
-function Working({ work, onCancel }: { work: BackingWork; onCancel: () => void }) {
+function Working({ work, elsewhere, onCancel }: { work: BackingWork; elsewhere: boolean; onCancel: () => void }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -96,7 +97,7 @@ function Working({ work, onCancel }: { work: BackingWork; onCancel: () => void }
     <span className="vocal-status backing-work" role="status">
       <span className="spinner" />
       <span>
-        {STAGES[work.stage]}{work.of > 1 ? `, version ${work.version} of ${work.of}` : ''}{amount !== null ? `, ${amount}%` : ''}
+        {STAGES[work.stage]}{elsewhere ? ` for “${work.title}”` : ''}{work.of > 1 ? `, version ${work.version} of ${work.of}` : ''}{amount !== null ? `, ${amount}%` : ''}
         <span className="backing-time"> {clock((now - work.since) / 1000)}</span>
       </span>
       <button onClick={onCancel}>Stop</button>

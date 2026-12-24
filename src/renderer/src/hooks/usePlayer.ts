@@ -15,9 +15,16 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
   /** A stretch picked out on the timeline, for looping or recording over. */
   const [region, setRegionState] = useState<Range | null>(null)
   // A song that is still one loop goes round; an arrangement plays through.
-  const [looping, setLooping] = useState(project.slots.length === 1)
+  const [looping, setLoopingState] = useState(project.slots.length === 1)
   /** A stretch of a lane that is being sung over, so the old take keeps quiet. */
   const [replacing, setReplacing] = useState<{ lane: string; range: Range } | null>(null)
+  /** While you record, the song has to run straight on. */
+  const [locked, setLockedState] = useState(false)
+  const lock = useRef(false)
+  const setLocked = useCallback((on: boolean) => {
+    lock.current = on
+    setLockedState(on)
+  }, [])
   const placed = useMemo(() => layout(project), [project])
   const total = totalSteps(project)
   const slot: Placed = placed.find((l) => l.slot.id === slotId) ?? placed[0]
@@ -52,7 +59,10 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
     ? { ...project, lanes: project.lanes.map((l) => (l.id === replacing.lane ? { ...l, clips: cutClips(l.clips, ...replacing.range, stepSeconds(project.bpm)) } : l)) }
     : project), [project, replacing])
   useEffect(() => engine?.setProject(heard), [engine, heard])
-  useEffect(() => engine?.setSolo(solo), [engine, solo])
+  // A deleted track can't be the only one you hear.
+  const channels = [...project.parts, ...project.lanes].map((x) => x.id).join(' ')
+  const soloed = useMemo<ReadonlySet<string>>(() => new Set(channels.split(' ').filter((id) => solo.has(id))), [channels, solo])
+  useEffect(() => engine?.setSolo(soloed), [engine, soloed])
 
   const play = useCallback(async (opts: PlayOptions = {}) => {
     const { engine, cursor, looping, loopRange, total } = now.current
@@ -70,6 +80,7 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
 
   /** Go to a moment in the song; the section there becomes the selected one. */
   const jump = useCallback((step: number) => {
+    if (lock.current) return
     const { placed, engine, total } = now.current
     const at = Math.max(0, Math.min(total - 1, Math.round(step)))
     const l = placed.find((x) => at >= x.from && at < x.to)
@@ -80,7 +91,7 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
 
   const select = useCallback((id: string) => {
     const l = now.current.placed.find((x) => x.slot.id === id)
-    if (!l) return
+    if (!l || lock.current) return
     setRegionState(null)
     setSlotId(id)
     setCursor(l.from)
@@ -92,17 +103,20 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
   }, [])
 
   const setRegion = useCallback((r: Range | null) => {
+    if (lock.current) return
     setRegionState(r)
     if (r) setCursor(r[0])
   }, [])
 
+  const setLooping = useCallback((on: boolean) => { if (!lock.current) setLoopingState(on) }, [])
+
   // The looped stretch can move, grow or shrink while it plays.
   useEffect(() => {
-    if (!engine?.playing || replacing) return
+    if (!engine?.playing || replacing || locked) return
     engine.setLoop(looping ? loopRange : null)
     const at = engine.position()
     if (looping && at >= 0 && (at < loopRange[0] || at >= loopRange[1])) engine.seek(loopRange[0])
-  }, [engine, looping, loopRange, replacing])
+  }, [engine, looping, loopRange, replacing, locked])
 
   // Shortening the song can leave these past its end.
   useEffect(() => {
@@ -129,7 +143,7 @@ export function usePlayer(project: Project, prefs: AudioPrefs) {
   }, [])
 
   return {
-    engine, playing, solo, toggleSolo, placed, slot, section: slot.section, total, cursor, region, setRegion,
+    engine, playing, solo: soloed, toggleSolo, locked, setLocked, placed, slot, section: slot.section, total, cursor, region, setRegion,
     looping, setLooping, loopRange, setReplacing, play, stop, toggle, select, jump, position, sectionPosition
   }
 }

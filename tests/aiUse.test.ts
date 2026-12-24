@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aiUse, creditAi, normalizeSource, type AiSource } from '../src/shared/backing'
-import { emptyProject, newLane, normalizeProject, type Project, type Take } from '../src/shared/project'
+import { adoptRewrite, emptyProject, newLane, normalizeProject, type Project, type Take } from '../src/shared/project'
 import { DEFAULT_TUNE } from '../src/shared/song'
 
 const take = (over: Partial<Take>): Take => ({ id: 'v1', name: 'Version 1', kind: 'imported', start: 0, duration: 10, tune: DEFAULT_TUNE, ...over })
@@ -39,6 +39,13 @@ describe('aiUse', () => {
     expect(p.ai).toBeUndefined()
     expect(aiUse(p)).toMatchObject({ music: false, lyrics: 'unknown', text: 'Riff has no record of whether AI helped with the notes and the lyrics.' })
     expect(aiUse(creditAi(p, 'notes'))).toMatchObject({ music: true, lyrics: 'unknown' })
+  })
+
+  it('remembers a rewrite, whatever else changed meanwhile', () => {
+    const given = withNotes(emptyProject())
+    const now = creditAi({ ...given, lyrics: 'la' }, 'lyrics')
+    expect(adoptRewrite(now, creditAi(given, 'notes'), given).ai).toEqual({ notes: true, lyrics: true })
+    expect(adoptRewrite(now, given, given).ai).toEqual({ notes: false, lyrics: true })
   })
 
   it('survives saving, and junk', () => {
