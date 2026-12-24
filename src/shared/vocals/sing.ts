@@ -16,6 +16,10 @@ export interface SungNote {
   velocity: number
   /** The syllable's sounds. Empty = hold the previous vowel (a melisma). */
   phonemes: Phoneme[]
+  /** Whether a word begins here; unknown counts as yes. */
+  begins?: boolean
+  /** How the word is stressed: 1 mainly here, 2 a little, 0 not. */
+  stress?: 0 | 1 | 2
 }
 
 export interface VoicePreset {
