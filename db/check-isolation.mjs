@@ -81,13 +81,13 @@ for (const table of ['songs', 'notes']) {
 // over, so the database keeps them in a few KB.
 console.log('\nhow much one account can store')
 const big = (n) => call(a.token, 'POST', 'songs?select=id', { id: `quota-${n}`, data: { x: 'y'.repeat(1_900_000) } })
-await call(a.token, 'DELETE', 'songs?id=like.quota-*')
+await call(a.token, 'DELETE', 'songs?id=like.quota-%25&select=id')
 for (let n = 0; n < 24; n += 4) await Promise.all([0, 1, 2, 3].map((i) => big(n + i)))
 const together = await Promise.all(Array.from({ length: 10 }, (_, i) => big(100 + i)))
 const { json: rows } = await call(a.token, 'GET', 'songs?select=bytes')
 const total = rows.reduce((sum, r) => sum + r.bytes, 0)
 await attempt(`Ten more at once when two fit (${together.map((r) => r.status).join(' ')})`, { status: 200, text: `${(total / 1e6).toFixed(1)} MB stored`, json: null }, () => total <= 50e6 && together.some((r) => r.status === 413))
-await call(a.token, 'DELETE', 'songs?id=like.quota-*')
+await call(a.token, 'DELETE', 'songs?id=like.quota-%25&select=id')
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll held.')
 process.exit(failed ? 1 : 0)
