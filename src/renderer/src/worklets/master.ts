@@ -13,8 +13,9 @@ export interface MasterMessage {
 export interface MasterNews {
   /** Loudness, as power (see LoudnessMeter). */
   power: number
-  /** Highest sample going into the limiter, linear. */
+  /** Highest sample going into the limiter and coming out of it, linear. */
   top: number
+  out: number
   /** Deepest cut the limiter made, dB. */
   cut: number
 }
@@ -29,6 +30,7 @@ class RiffMaster extends AudioWorkletProcessor {
   private song = 1
   private songNow = 1
   private top = 0
+  private out = 0
 
   constructor() {
     super()
@@ -65,11 +67,12 @@ class RiffMaster extends AudioWorkletProcessor {
       }
     }
     this.limiter.process(out)
+    for (const x of out) for (let i = 0; i < n; i++) if (Math.abs(x[i]) > this.out) this.out = Math.abs(x[i])
     this.meter.push(out)
     if (this.meter.steps.length) {
-      this.port.postMessage({ power: this.meter.steps[0], top: this.top, cut: this.limiter.deepest } satisfies MasterNews)
+      this.port.postMessage({ power: this.meter.steps[0], top: this.top, out: this.out, cut: this.limiter.deepest } satisfies MasterNews)
       this.meter.steps.length = 0
-      this.top = this.limiter.deepest = 0
+      this.top = this.out = this.limiter.deepest = 0
     }
     return true
   }

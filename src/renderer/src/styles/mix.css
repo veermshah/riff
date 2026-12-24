@@ -11,7 +11,7 @@
 .topbar .popover > button.primary.on { background: var(--pink); color: var(--overprint); }
 
 /* The Mix tab: loudness on paper, channels on the plate */
-.master-panel { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(280px, auto) minmax(220px, 1.3fr); gap: 14px 28px; padding: 16px 20px 0; align-items: start; }
+.master-panel { display: grid; grid-template-columns: minmax(200px, 1fr) auto minmax(260px, 1.7fr); gap: 14px 28px; padding: 16px 20px 0; align-items: start; }
 .master-now { display: flex; flex-direction: column; gap: 26px; }
 .loud-track { position: relative; height: 22px; border: 1.5px solid var(--ink); border-radius: 3px; }
 .loud-bar { position: absolute; inset: 0; background: var(--pink); transform: scaleX(0); transform-origin: left; transition: transform 0.12s linear; mix-blend-mode: multiply; }
@@ -27,10 +27,9 @@
 .master-song th { font-weight: 400; text-align: left; color: var(--soft); font-size: 13px; padding: 2px 14px 4px 0; }
 .master-song thead th { border-bottom: 1px dashed var(--hair); }
 .master-song td { font-weight: 700; padding: 4px 14px 2px 0; white-space: nowrap; }
-.master-song .stale td { opacity: 0.45; text-decoration: line-through; }
+.master-song .stale td { opacity: 0.45; }
 .master-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .master-words p { margin: 0 0 8px; max-width: 62ch; }
-.master-detail { color: var(--soft); font-size: 13px; }
 .master-target { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .master-target select { max-width: 100%; }
 
@@ -84,7 +83,8 @@
 @media (max-width: 1180px) {
   .master-panel { grid-template-columns: 1fr 1fr; }
   .master-words { grid-column: 1 / -1; }
-  .strip-row { grid-template-columns: minmax(90px, 1fr) auto minmax(110px, 2fr) 72px 104px auto; gap: 0 10px; }
+  .strip-row { grid-template-columns: minmax(90px, 1fr) auto minmax(130px, 2.4fr) 70px 88px auto; gap: 0 10px; }
+  .strip-more .ico { display: none; }
 }
 @media (max-width: 760px) {
   .master-panel { grid-template-columns: 1fr; padding: 14px 14px 0; }

@@ -6,7 +6,7 @@ import { tonalBalance } from '../src/shared/dsp/balance'
 import { truePeak } from '../src/shared/dsp/truePeak'
 import { random } from '../src/shared/codecs/pcm'
 import { measureLoudness } from '../src/shared/loudness'
-import { DEFAULT_MASTER, explainMaster, explainMix, MARGIN, masterMix } from '../src/shared/master'
+import { DEFAULT_MASTER, explainMaster, MARGIN, masterMix } from '../src/shared/master'
 
 const SR = 44100
 const db = (v: number) => 20 * Math.log10(v)
@@ -66,7 +66,7 @@ describe('masterMix', () => {
     expect(Math.abs(heard.integrated + 14)).toBeLessThan(0.2)
     expect(heard.truePeak).toBeLessThanOrEqual(-1)
     expect(r.after.integrated).toBeCloseTo(heard.integrated, 2)
-    expect(explainMaster(r, DEFAULT_MASTER)[0]).toContain('-14.0 LUFS')
+    expect(explainMaster(r, DEFAULT_MASTER)[0]).toMatch(/^Spotify plays songs at −14 LUFS.*safely under −1 dB/)
   })
   it('does the same to a mix played live, given its numbers', () => {
     const mix = band(6, 1.5, 0.1)
@@ -84,19 +84,12 @@ describe('masterMix', () => {
     const x = [Float32Array.from({ length: SR * 10 }, (_, i) => 0.001 * Math.sin(i / 9) + (i % 22050 < 300 ? Math.sin(i / 3) : 0))]
     const r = masterMix(x, SR, DEFAULT_MASTER)
     expect(r.short).toBe(true)
-    expect(explainMaster(r, DEFAULT_MASTER)[0]).toMatch(/stopped at/)
+    expect(explainMaster(r, DEFAULT_MASTER)[0]).toMatch(/came out at .* stand far above/)
   })
   it('leaves silence alone', () => {
     const r = masterMix([new Float32Array(SR), new Float32Array(SR)], SR, DEFAULT_MASTER)
     expect(explainMaster(r, DEFAULT_MASTER)).toEqual(['There is no sound to master yet.'])
   })
-})
-
-it('explains how far a mix is from Spotify', () => {
-  const at = (integrated: number) => explainMix({ integrated, shortTermMax: 0, range: 0, truePeak: 0 })
-  expect(at(-20)).toContain('6 dB quieter')
-  expect(at(-9)).toContain('5 dB louder')
-  expect(at(-14.3)).toContain('already')
 })
 
 it('resamples without changing the sound', () => {

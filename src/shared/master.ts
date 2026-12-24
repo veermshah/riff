@@ -150,28 +150,21 @@ export function masterMix(x: Float32Array[], sampleRate: number, settings: Maste
   return { before, after, polish: { ...polish, gain }, limited, strain, glued: polisher.deepest, held: polisher.held, short: after.integrated < settings.target - 0.2, balance }
 }
 
-const one = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : v.toFixed(1))
-
-/** What to tell the musician about a finished master. The first line always says how it came out. */
+/** What to tell the musician about a finished master. The first line always says how it came out; the rest are warnings. */
 export function explainMaster(r: MasterReport, s: MasterSettings): string[] {
   if (!Number.isFinite(r.before.integrated)) return ['There is no sound to master yet.']
   const out: string[] = []
-  const usual = s.target === -14 ? 'as loud as other songs on Spotify' : s.target > -14 ? 'louder than Spotify plays songs, so it will be turned down there' : 'quieter than most songs on Spotify'
+  const up = Math.round(r.after.integrated - r.before.integrated)
+  const was = up > 1 ? `Your mix is ${up} dB quieter than that, which is normal; mastering brings it up` : up < -1 ? `Your mix is ${-up} dB louder than that; mastering brings it down` : 'Your mix is already close; mastering puts it'
+  const where = s.target === -14 ? 'Spotify plays songs at −14 LUFS.' : `You are aiming for ${minus(s.target, 0)} LUFS.`
   if (r.short) {
-    out.push(`The loudest hits stand so far above the rest that Riff stopped at ${one(r.after.integrated)} LUFS instead of ${s.target}. Going further would have crushed them. Turn those hits down or add compression, then try again.`)
+    out.push(`${where} This mix came out at ${minus(r.after.integrated)}, because a few hits stand far above the rest and going further would have crushed them. Turn those hits down or compress them, then measure again.`)
   } else {
-    out.push(`The master is ${one(r.after.integrated)} LUFS, ${usual}, and its peaks stay under ${one(s.ceiling)} dB, so it won't distort when it is converted.`)
-    if (r.strain > AUDIBLE_STRAIN) out.push(`To get there Riff had to press the loudest moments down by about ${Math.round(r.strain)} dB, so drums and loud words may sound flat. For more punch, turn down whatever sticks out or add compression to it.`)
+    out.push(`${where} ${was} there, with peaks safely under ${minus(s.ceiling, 0)} dB.`)
+    if (r.strain > AUDIBLE_STRAIN) out.push(`Riff has to press the loudest hits down by about ${Math.round(r.strain)} dB for that, so they may sound flat. For more punch, turn down whatever sticks out, or compress it.`)
   }
-  if (r.before.range > 15) out.push(`The quiet parts are much quieter than the loud ones (${Math.round(r.before.range)} dB). That can be lovely, but they may get lost on a phone or in a car.`)
+  if (r.before.range > 15) out.push(`The quiet parts are ${Math.round(r.before.range)} dB below the loud ones and may get lost on a phone or in a car.`)
   return out
 }
 
-/** One plain sentence about a mix that hasn't been mastered. */
-export function explainMix(l: Loudness, s: MasterSettings = DEFAULT_MASTER): string {
-  if (!Number.isFinite(l.integrated)) return 'There is no sound yet.'
-  const gap = Math.round(s.target - l.integrated)
-  if (gap > 1) return `Your mix is ${gap} dB quieter than songs on Spotify. That's normal before mastering, and Riff brings it up when you export.`
-  if (gap < -1) return `Your mix is ${-gap} dB louder than songs on Spotify, so it would be turned down there. Riff sets the right level when you export.`
-  return 'Your mix is already about as loud as songs on Spotify.'
-}
+const minus = (v: number, digits = 1) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(digits)

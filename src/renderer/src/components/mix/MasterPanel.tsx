@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { lufs } from '@shared/loudness'
-import { explainMaster, explainMix, MARGIN, type MasterSettings } from '@shared/master'
+import { explainMaster, MARGIN, type MasterSettings } from '@shared/master'
 import { useStudio } from '../../hooks/studio'
 import type { MixCheck } from '../../hooks/useMixCheck'
 
@@ -20,7 +20,7 @@ const TARGETS: { name: string; settings: MasterSettings }[] = [
 export function MasterPanel({ mix, mastered, onMastered }: { mix: MixCheck; mastered: boolean; onMastered: (on: boolean) => void }) {
   const { project, edit, player, working } = useStudio()
   const { check, stale } = mix
-  const [now, setNow] = useState({ loud: -Infinity, peak: -Infinity, cut: 0 })
+  const [now, setNow] = useState({ loud: -Infinity, peak: -Infinity })
   const bar = useRef<HTMLDivElement>(null)
   const { engine } = player
   const { master } = project
@@ -31,14 +31,14 @@ export function MasterPanel({ mix, mastered, onMastered }: { mix: MixCheck; mast
     let last: number[] = []
     let peaks: number[] = []
     let n = 0
-    return engine.output.onNews(({ power, top, cut }) => {
+    return engine.output.onNews(({ power, top, out }) => {
       last = [...last.slice(-29), power]
-      peaks = [...peaks.slice(-29), top]
+      peaks = [...peaks.slice(-29), mastered ? out : top]
       const loud = lufs(last.reduce((a, b) => a + b, 0) / last.length)
       if (bar.current) bar.current.style.transform = `scaleX(${place(loud)})`
-      if (n++ % 5 === 0) setNow({ loud, peak: 20 * Math.log10(Math.max(...peaks, 1e-6)), cut })
+      if (n++ % 5 === 0) setNow({ loud, peak: 20 * Math.log10(Math.max(...peaks, 1e-6)) })
     })
-  }, [engine])
+  }, [engine, mastered])
 
   useEffect(() => {
     engine?.output.polish(mastered && check ? check.report.polish : null, master.ceiling - MARGIN)
@@ -47,12 +47,12 @@ export function MasterPanel({ mix, mastered, onMastered }: { mix: MixCheck; mast
   useEffect(() => () => engine?.output.polish(null), [engine])
 
   const chosen = TARGETS.findIndex((t) => t.settings.target === master.target && t.settings.ceiling === master.ceiling)
-  const words = check && !stale ? [...(mastered ? [] : [explainMix(check.report.before, master)]), ...explainMaster(check.report, master)] : null
+  const words = check && !stale ? explainMaster(check.report, master) : null
 
   return (
     <section className="master-panel" aria-label="Loudness">
       <div className="master-now">
-        <div className="loud-track" role="img" aria-label={`Loudness now ${num(now.loud)} LUFS, true peak ${num(now.peak)} dB`}>
+        <div className="loud-track" role="img" aria-label={`Loudness now ${num(now.loud)} LUFS, peak ${num(now.peak)} dB`}>
           <div className="loud-bar" ref={bar} />
           <div className="loud-mark" style={{ left: `${place(master.target) * 100}%` }}><span>{master.target === -14 ? 'Spotify' : 'Target'} {String(master.target).replace('-', '−')}</span></div>
         </div>
@@ -80,8 +80,7 @@ export function MasterPanel({ mix, mastered, onMastered }: { mix: MixCheck; mast
       <div className="master-words">
         {words ? words.map((w) => <p key={w}>{w}</p>)
           : check ? <p>You changed the mix since it was measured. Measure again to see where it stands.</p>
-          : <p>Songs on Spotify play at −14 LUFS, with peaks under −1 dB. Riff brings yours there when you export. Measure the song to see how far it has to go.</p>}
-        {check && !stale && check.report.limited > 0.5 && <p className="master-detail">The limiter held back the highest peak by {check.report.limited.toFixed(1)} dB, and loud moments by about {check.report.strain.toFixed(1)} dB.</p>}
+          : <p>Spotify plays songs at −14 LUFS, with peaks under −1 dB. Riff brings yours there when you export. Measure it to see how far it has to go.</p>}
         <label className="master-target">Master for
           <select value={chosen} onChange={(e) => { const t = TARGETS[+e.target.value]; if (t) edit((p) => ({ ...p, master: t.settings })) }}>
             {chosen < 0 && <option value={-1}>{master.target} LUFS, {master.ceiling} dB</option>}
