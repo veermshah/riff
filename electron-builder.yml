@@ -119,7 +119,6 @@ linux:
     entry:
       Name: Riff
       Keywords: music;song;recording;vocals;autotune;studio;
-      StartupWMClass: Riff
 
 deb:
   packageName: riff-studio

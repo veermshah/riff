@@ -1,6 +1,7 @@
 {
   "name": "riff",
   "productName": "Riff",
+  "desktopName": "riff-studio.desktop",
   "version": "0.1.0",
   "description": "A studio for writing, singing and releasing your own songs",
   "homepage": "https://riff-studio-one.vercel.app",
