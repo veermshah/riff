@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { creditAi } from '@shared/backing'
-import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
+import { emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
 import type { FileKind, Settings } from '@shared/ipc'
@@ -88,9 +88,13 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     },
     onDone: (p) => {
       if (!p.parts.some((t) => t.id === selected)) setSelected(p.parts[0]?.id ?? null)
-      if (p.slots.length > 1 && player.looping && player.placed.length === 1) player.setLooping(false)
+      const grown = p.slots.length > 1 && player.placed.length === 1
+      if (grown) player.setLooping(false)
       // Give the new song a moment to reach the engine.
-      setTimeout(() => { if (!player.engine?.playing) void player.play() }, 50)
+      setTimeout(() => {
+        if (grown) player.select(p.slots[0].id)
+        if (!player.engine?.playing) void player.play()
+      }, 50)
     }
   })
 
@@ -206,6 +210,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   })
 
   const importAudio = () => work('Reading the audio…', async () => {
+    if (latest.current.lanes.length >= MAX_LANES) throw new Error(`A song can have ${MAX_LANES} audio tracks. Delete one to add another.`)
     const file = await api.openFile(AUDIO_FILE)
     if (!file) return
     const sr = player.engine?.sampleRate ?? 44100

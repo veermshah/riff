@@ -120,7 +120,7 @@ export function useVocals({ latest, edit, takes, canAskAi, flash }: Args) {
     await takes.setTake(id, audio)
     const take: Take = {
       ...(existing ?? { tune: { ...DEFAULT_TUNE, on: false } }),
-      id, name: existing?.name ?? `${voiceName(voice)} sings`, kind: 'generated', start: from, duration: audioSeconds(audio), voice
+      id, name: existing?.name ?? `${voiceName(voice)} sings`, kind: 'generated', start: from, duration: audioSeconds(audio), places: undefined, voice
     }
     if (!existing) return void addTake(take, { newLaneName: `${voiceName(voice)} sings` })
     edit((cur) => {
