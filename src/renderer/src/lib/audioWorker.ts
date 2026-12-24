@@ -34,9 +34,10 @@ const jobs: { [K in Name]: (input: AudioJobs[K][0], progress: Progress) => Audio
     return { loudness: measureLoudness(channels, sampleRate), balance: tonalBalance(channels, sampleRate), shortTerm: meter.shortTerm() }
   },
   encode({ channels, sampleRate, format, tags }, progress) {
-    if (format !== 'flac') return encodeWav(channels, sampleRate, format === 'wav16' ? 16 : 24, format === 'wav16')
+    if (format === 'wav16' || format === 'wav24') return encodeWav(channels, sampleRate, format === 'wav16' ? 16 : 24, format === 'wav16')
     const names = { TITLE: tags.title ?? '', ARTIST: tags.artist ?? '' }
-    return encodeFlac(channels.map((c, i) => quantize([c], 24, false, i + 1)[0]), sampleRate, 24, names, progress)
+    const bits = format === 'flac16' ? 16 : 24
+    return encodeFlac(channels.map((c, i) => quantize([c], bits, bits === 16, i + 1)[0]), sampleRate, bits, names, progress)
   }
 }
 

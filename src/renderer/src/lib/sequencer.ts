@@ -111,6 +111,13 @@ export class Sequencer {
     return a ? a.step + (time - a.time) / this.stepSec : -1
   }
 
+  /** The same, but counting up to the start (below it) before the song begins; null when stopped. */
+  approach(time: number): number | null {
+    const first = this.anchors[0]
+    if (!this.running || !first) return null
+    return time < first.time ? first.step + (time - first.time) / this.stepSec : this.position(time)
+  }
+
   private limit() {
     return this.loop ? Math.min(this.loop[1], this.total) : this.total
   }

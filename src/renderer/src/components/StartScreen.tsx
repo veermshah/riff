@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AiStatus } from './AiStatus'
 import { DemoReel } from './DemoReel'
 import { DownloadSection } from './DownloadSection'
-import { KeycapIcon, PencilIcon, ReelIcon } from './Icons'
+import { KeycapIcon, NotebookIcon, PencilIcon, ReelIcon } from './Icons'
 
 interface Props {
   busy: boolean
@@ -13,6 +13,7 @@ interface Props {
   onPlayKeys: () => void
   onDemo: () => void
   onBlank: () => void
+  onNotes: () => void
   onOpen: () => void
   onLibrary: (() => void) | null
 }
@@ -27,7 +28,7 @@ const STYLES = [
   { label: 'Chill', prompt: 'A warm, chill ambient song at 80 bpm with soft pads and a gentle pluck melody' }
 ]
 
-export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayKeys, onDemo, onBlank, onOpen, onLibrary }: Props) {
+export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayKeys, onDemo, onBlank, onNotes, onOpen, onLibrary }: Props) {
   const [text, setText] = useState('')
   const [whole, setWhole] = useState(true)
 
@@ -104,7 +105,12 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
       <AiStatus />
       {error && <p className="start-error">{error}</p>}
 
-      <div className="start-paths">
+      <div className="start-paths four">
+        <button className="path" onClick={onNotes}>
+          <span className="path-icon"><NotebookIcon /></span>
+          <strong>Start from your notes</strong>
+          <span>Bring in your loose thoughts and lines, and plan a song from them.</span>
+        </button>
         <button className="path" onClick={onPlayKeys}>
           <span className="path-icon"><KeycapIcon /></span>
           <strong>Play it yourself</strong>

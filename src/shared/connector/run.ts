@@ -4,13 +4,15 @@
 
 import { creditAi } from '../backing'
 import { instrumentDef, isInstrument } from '../instruments'
-import { normalizeIdea } from '../planner'
+import { ideaText, normalizeIdea, normalizeIdeaSections } from '../planner'
+import { applyIdea, canLayOut } from '../planSong'
 import {
   MAX_BARS, MAX_PARTS, MAX_SECONDS, MAX_SLOTS, addSection, hasRoom, isBlank, kindOf, layout, newSection, newSlot, normalizeProject, relayout, songSeconds, updateSection,
   type Part, type Project, type Section
 } from '../project'
 import { STEPS_PER_BAR, clamp, cleanNotes, midiToPitch, newId, type Note } from '../song'
 import { describeSong } from '../songwriter'
+import { describeRoom, isFast, lyricRoom, singPlan } from '../singPlan'
 import type { ToolAnswer } from '../connectorCalls'
 
 export interface Outcome extends ToolAnswer {
@@ -55,7 +57,7 @@ function readSong(p: Project): string {
   const about = isBlank(p)
     ? `An empty song called "${p.title}", ${p.bpm} bpm, ${p.key}. It has one section so far, "${p.sections[0].name}", and no instruments.`
     : describeSong(p)
-  return [about, p.idea?.theme && `The idea: ${p.idea.theme}`, p.lyrics.trim() ? `Lyrics:\n${p.lyrics.trim()}` : 'No lyrics yet.'].filter(Boolean).join('\n\n')
+  return [about, p.idea && `The plan the musician has for it:\n${ideaText(p.idea)}`, p.lyrics.trim() ? `Lyrics:\n${p.lyrics.trim()}` : 'No lyrics yet.', describeRoom(lyricRoom(p), p.bpm)].filter(Boolean).join('\n\n')
 }
 
 function readSection(p: Project, args: Args): string {
@@ -179,6 +181,14 @@ function writeSection(p: Project, args: Args): Outcome {
   return { ok: true, project: next, did: `wrote ${joined(written)} in the ${section.name}`, text: `Wrote "${section.name}", ${section.bars} bars. ${report.join('; ')}.${place}` }
 }
 
+/** Lines the musician won't be able to sing in time, so the assistant can shorten them. */
+function tooFast(p: Project): string {
+  const lines = [...new Map(singPlan(p).filter(isFast).map((l) => [l.text, l])).values()].slice(0, 8)
+  return lines.length
+    ? ` These are too fast to sing at ${p.bpm} bpm; shorten them: ${lines.map((l) => `"${l.text.slice(0, 120)}" (${l.syllables.length} syllables, room for about ${l.room})`).join('; ')}.`
+    : ''
+}
+
 function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'read_song') return { ok: true, text: readSong(p) }
   if (tool === 'read_section') return { ok: true, text: readSection(p, args) }
@@ -187,11 +197,23 @@ function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'write_lyrics') {
     // Line breaks stay; other control characters have no business in lyrics.
     const lyrics = words(args, 'lyrics', 20000).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '')
-    return lyrics === p.lyrics ? { ok: true, text: 'The lyrics already say exactly that.' } : { ok: true, project: { ...p, lyrics }, did: 'wrote the lyrics', text: `Saved ${lyrics.split('\n').filter((l) => l.trim() && !/^\s*\[/.test(l)).length} lines of lyrics.` }
+    return lyrics === p.lyrics ? { ok: true, text: 'The lyrics already say exactly that.' } : { ok: true, project: { ...p, lyrics }, did: 'wrote the lyrics', text: `Saved ${lyrics.split('\n').filter((l) => l.trim() && !/^\s*\[/.test(l)).length} lines of lyrics.${tooFast({ ...p, lyrics })}` }
   }
   if (tool === 'write_plan') {
-    const idea = normalizeIdea({ ...p.idea, theme: words(args, 'theme', 1000) })
-    return { ok: true, project: { ...p, ...(idea ? { idea } : {}) }, did: 'saved an idea for the song', text: 'Saved the idea with the song.' }
+    const theme = words(args, 'theme', 1000)
+    const given = Object.fromEntries((['title', 'pointOfView', 'mood', 'hook'] as const).filter((k) => args[k] !== undefined).map((k) => [k, line(words(args, k, 300), k === 'title' ? 80 : 300)]))
+    if (args.sections !== undefined && !Array.isArray(args.sections)) throw new Refusal('"sections" has to be a list, each with a "name" and what it "says".')
+    // The musician's own lines can only come from their notes, so nobody else gets to put words in their mouth.
+    const sections = args.sections === undefined ? undefined : normalizeIdeaSections(args.sections).map((s) => ({ ...s, lines: p.idea?.sections?.find((x) => same(x.name, s.name))?.lines ?? [] }))
+    const hookMine = given.hook === undefined || given.hook === p.idea?.hook ? p.idea?.hookMine : undefined
+    const idea = normalizeIdea({ ...p.idea, theme, ...given, hookMine, ...(sections ? { sections } : {}) })!
+    const lay = !!sections?.length && canLayOut(p)
+    // A plan for a song that has begun is only written down; an empty song gets its sections from it.
+    const next = lay ? applyIdea(p, idea) : { ...p, idea }
+    return {
+      ok: true, project: next, did: lay ? 'planned the song' : 'saved a plan for the song',
+      text: lay ? `Saved the plan and laid out the song: ${layout(next).map((l) => `${l.section.name} (${l.section.bars} bars)`).join(' > ')}. The sections have no notes yet; use write_section.` : 'Saved the plan with the song.'
+    }
   }
   if (tool === 'add_part') {
     const part = makePart(p, args.name, args.instrument, args.volume)

@@ -36,7 +36,7 @@ import { isTextEntry, KeyboardPanel } from './components/KeyboardPanel'
 import { LibraryModal } from './components/LibraryModal'
 import { LyricsPanel } from './components/LyricsPanel'
 import { MixTab } from './components/MixTab'
-import { NotebookPanel } from './components/NotebookPanel'
+import { NotebookPanel, openNotebook } from './components/NotebookPanel'
 import { Popover } from './components/Popover'
 import { RecordTab } from './components/RecordTab'
 import { ReleaseTab } from './components/ReleaseTab'
@@ -120,9 +120,11 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
   const { section } = player
   const loop = useMemo(() => loopOf(project, section.id), [project, section.id])
   const isLoop = project.slots.length === 1
-  // Before there is a song or a conversation, the start screen has the page to itself.
-  const started = !isBlank(project) || turns.length > 0
+  // Before there is a song or a conversation, the start screen has the page to itself. Only the notebook comes before that.
+  const started = !isBlank(project) || turns.length > 0 || tab === 'write'
   const empty = !project.parts.length && !project.lanes.length
+  /** Its parts are laid out from a plan, and there is no music in them yet. */
+  const planned = empty && !!project.idea?.sections?.length
 
   const ask = (prompt: string, which = scope) => {
     if (tab === 'write') setTab('arrange')
@@ -355,7 +357,7 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
               {TABS.map(([id, name]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} disabled={recorder.busy && tab !== id} onClick={() => setTab(id)}>{name}</button>)}
             </nav>
           )}
-          {!started || (tab === 'arrange' && empty && !showKeys) ? (
+          {!started || (tab === 'arrange' && empty && !planned && !showKeys) ? (
             <div className="sheet blank">
               <main className="arrange">
                 <StartScreen
@@ -367,6 +369,7 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
                   onPlayKeys={toggleKeys}
                   onDemo={loadDemo}
                   onBlank={startBlank}
+                  onNotes={() => { openNotebook(); setTab('write') }}
                   onOpen={openFile}
                   onLibrary={hasLibrary ? () => setShowLibrary(true) : null}
                 />
@@ -411,7 +414,7 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
                 edit={edit}
                 selected={selected}
                 onSelect={setSelected}
-                onWriteSection={composer.busy ? null : () => ask(`Write the ${section.name}, fitting the rest of the song.`, 'section')}
+                onWriteSection={composer.busy ? null : () => (planned ? ask('Write the music for the song I planned.', 'song') : ask(`Write the ${section.name}, fitting the rest of the song.`, 'section'))}
               />
             </>
           ) : (

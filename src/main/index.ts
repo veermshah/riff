@@ -9,6 +9,7 @@ import './account'
 import './backing'
 import './chatgpt'
 import './mcp'
+import './youtube'
 
 // ---------------------------------------------------------------------------
 // Window

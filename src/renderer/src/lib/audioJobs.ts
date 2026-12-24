@@ -21,7 +21,7 @@ export interface AudioJobs {
   /** Bring a rendered mix to its final sample rate, and to release level when there are `settings`. */
   finish: [{ channels: Float32Array[]; from: number; to: number; settings: MasterSettings | null }, Finished]
   measure: [{ channels: Float32Array[]; sampleRate: number }, Measured]
-  encode: [{ channels: Float32Array[]; sampleRate: number; format: 'wav16' | 'wav24' | 'flac'; tags: FileTags }, Uint8Array]
+  encode: [{ channels: Float32Array[]; sampleRate: number; format: 'wav16' | 'wav24' | 'flac16' | 'flac'; tags: FileTags }, Uint8Array]
   mp3: [{ channels: Float32Array[]; sampleRate: number; tags: FileTags }, Uint8Array]
 }
 

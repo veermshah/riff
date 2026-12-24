@@ -1,9 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Project } from '@shared/project'
 import { songFacts } from '@shared/songwriter'
 import { sectionsToText, userLines, type LyricSection } from '@shared/lyrics'
+import { lyricRoom, misfits } from '@shared/singPlan'
+import { countSyllables } from '@shared/syllables'
 import { api } from '../lib/api'
 import { progressText, useAiProgress } from '../hooks/useComposer'
+import { useSongJob } from '../hooks/useSongJob'
+import { notesOf } from '../lib/notebook'
+import { LyricFit } from './LyricFit'
 
 interface Props {
   project: Project
@@ -23,6 +28,11 @@ const ACTIONS = [
   { label: 'Complete the song', prompt: 'Complete the whole song around my lines: verses, pre-chorus if it fits, chorus (repeated where it returns), a bridge and an ending.' }
 ]
 
+const FROM_PLAN = {
+  label: 'Write it from my plan',
+  prompt: 'Write the whole song from my plan: every part in order under its own header, each saying what the plan gives it, with the chorus built on the hook. Use the specific things in my notes.'
+}
+
 const PLACEHOLDER = `[Verse 1]
 Streetlights hum a song I almost know
 Your jacket still hangs by the door
@@ -34,24 +44,28 @@ interface Draft {
   message: string
   missing: string[]
   instruction: string
+  /** Lines it was asked to make easier to sing. */
+  easier?: string[]
+  /** The lyrics it was written from. */
+  given: string
 }
 
 export function LyricsPanel({ project, canCompose, composing, onType, onAccept, onSingIt, onOpenVocals, onOpenSettings }: Props) {
   const [keepMine, setKeepMine] = useState(true)
   const [custom, setCustom] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, error, result: draft, run: work, set: setDraft } = useSongJob<Draft>('lyrics', project.id)
   const progress = useAiProgress('writeLyrics', busy)
-  const [error, setError] = useState('')
-  const [draft, setDraft] = useState<Draft | null>(null)
 
-  const run = async (instruction: string) => {
+  const room = useMemo(() => lyricRoom(project), [project])
+  const long = useMemo(() => new Set((draft ? misfits(draft.sections, room, project.bpm) : []).map((m) => `${m.section}:${m.line}`)), [draft, room, project.bpm])
+
+  const run = (instruction: string, easier?: string[]) => {
     if (busy || !instruction.trim()) return
-    setBusy(true)
-    setError('')
-    const res = await api.ai('writeLyrics', { lyrics: project.lyrics, instruction, keepMine, song: songFacts(project) })
-    setBusy(false)
-    if (res.ok) setDraft({ sections: res.sections, message: res.message, missing: res.missing, instruction })
-    else setError(res.error)
+    const { lyrics, idea } = project
+    void work(async () => {
+      const res = await api.ai('writeLyrics', { lyrics, instruction, keepMine, easier, song: songFacts(project), room: lyricRoom(project), idea, notes: await notesOf(idea) })
+      return res.ok ? { ok: true, result: { sections: res.sections, message: res.message, missing: res.missing, instruction, easier, given: lyrics } } : res
+    })
   }
 
   const hasLines = userLines(project.lyrics).length > 0
@@ -74,6 +88,12 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
           spellCheck
           onChange={(e) => onType(e.target.value)}
         />
+        <LyricFit
+          project={project}
+          busy={busy}
+          onEasier={canCompose ? (lines) => run('Make the lines that are too fast easier to sing.', lines) : null}
+          onPractise={onOpenVocals}
+        />
         {!canCompose ? (
           <div className="lyrics-key">
             Connect an AI to get help with lyrics. <button className="primary" onClick={onOpenSettings}>Open settings</button>
@@ -81,7 +101,7 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
         ) : (
           <>
             <div className="chips">
-              {ACTIONS.map((a) => (
+              {[...(project.idea?.sections?.length ? [FROM_PLAN] : []), ...ACTIONS].map((a) => (
                 <button key={a.label} className="chip" disabled={busy} onClick={() => run(a.prompt)}>
                   {a.label}
                 </button>
@@ -126,12 +146,16 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
                 Try again, or accept and fix them by hand.
               </p>
             )}
+            {draft.given !== project.lyrics && <p className="draft-warn">You have changed your lyrics since this was written. Using it replaces those changes.</p>}
             <div className="draft-body">
               {draft.sections.map((s, i) => (
                 <div key={i} className="draft-section">
                   <div className="draft-label">[{s.label}]</div>
                   {s.lines.map((l, j) => (
-                    <div key={j} className={`draft-line${l.mine ? ' mine' : ' new'}`}>{l.text}</div>
+                    <div key={j} className={`draft-line${l.mine ? ' mine' : ' new'}`}>
+                      {l.text}
+                      <span className={`beats${long.has(`${i}:${j}`) ? ' fast' : ''}`} title={long.has(`${i}:${j}`) ? 'More syllables than there is time to sing comfortably' : 'Syllables'}>{countSyllables(l.text)}{long.has(`${i}:${j}`) ? ', fast' : ''}</span>
+                    </div>
                   ))}
                 </div>
               ))}
@@ -140,7 +164,7 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
               <span className="legend"><span className="sw new" /> AI <span className="sw mine" /> You</span>
               <span className="spacer" />
               <button onClick={() => setDraft(null)}>Discard</button>
-              <button onClick={() => run(draft.instruction)}>Try again</button>
+              <button onClick={() => run(draft.instruction, draft.easier)}>Try again</button>
               <button
                 className="primary"
                 onClick={() => {
@@ -148,7 +172,7 @@ export function LyricsPanel({ project, canCompose, composing, onType, onAccept, 
                   setDraft(null)
                 }}
               >
-                Use these lyrics
+                {draft.given === project.lyrics ? 'Use these lyrics' : 'Replace my lyrics'}
               </button>
             </div>
           </>

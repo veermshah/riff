@@ -10,6 +10,12 @@ import {
   relayout, songSeconds, stepSeconds, type Part, type Project, type Section
 } from './project'
 import type { ChatTurn } from './ipc'
+import { lyricBlocks, lyricsBySlot } from './lyricTiming'
+import { ideaContext } from './lyrics'
+import type { NoteText } from './notes'
+import { ideaText } from './planner'
+import { countSyllables } from './syllables'
+import { isMelodyPart } from './vocals/tune'
 
 export interface ComposeSongRequest {
   prompt: string
@@ -19,6 +25,8 @@ export interface ComposeSongRequest {
   section?: string
   /** 'melody': write only a "Vocal" guide melody over the music that is there. */
   task?: 'melody'
+  /** The musician's notes behind the song's plan. */
+  notes?: NoteText[]
 }
 
 export type ComposeSongResult = { ok: true; project: Project; message: string } | { ok: false; error: string }
@@ -105,7 +113,7 @@ Planning a new song:
 - Reuse sections that should sound the same: list the name twice in the order. Verses usually share one section.
 - Pick instruments that suit the style, each with a clear role. Keep the set small enough to hear every part.
 - If they want a melody to sing, include an instrument named exactly "Vocal" (instrument "lead" unless they say otherwise). It is a guide for the singer: one note per syllable, about C4 to A5.
-- If the song has lyrics, follow their sections and mood, and give each lyric section enough bars to sing its lines.
+- If the song has lyrics, follow their sections and mood, and give each lyric section enough bars to sing its lines. Each header says how many syllables follow it. Singing is comfortable at up to 3 syllables a second, so a section needs at least syllables × bpm ÷ 720 bars, rounded up to an even number, plus room to breathe.
 
 Changing a song that exists:
 - Change only what was asked. Set write to false for every section that stays as it is, and keep its exact name and bars.
@@ -128,7 +136,7 @@ Write music that sounds intentional and like one song:
 - Take motifs, rhythms, voicings and register from the sections already written, and develop them.
 - Give basslines and melodies shape and repetition with variation. Vary velocity for groove. Leave space for the singer: busy parts sit in the gaps.
 - Lead into the next section in the last bar (a fill, a pickup, a stop), and land on the downbeat of this one.
-- A "Vocal" part is a guide melody: one note per syllable of the lyrics for this section, stressed syllables on strong beats, breaths between lines, about C4 to A5.
+- A "Vocal" part is a guide melody for a person to learn and sing: one note per syllable of the lyrics for this section, stressed syllables on strong beats, at least 2 steps of rest between lines, about C4 to A5. Most steps between notes are small, and lines that match have matching melodies. Never crowd it: use the whole section, hold the ends of lines, and keep to the shortest note length you are given.
 - LOCKED parts are the musician's own playing. They are kept as they are, so write the others to fit them and leave them out of your answer.`
 
 const sectionSchema = (names: string[]) => ({
@@ -167,7 +175,31 @@ export function describeSong(p: Project): string {
   return lines.join('\n')
 }
 
-const lyricsBlock = (p: Project) => (p.lyrics.trim() ? `\n\nLyrics:\n${p.lyrics.trim()}` : '')
+const lyricsBlock = (p: Project) =>
+  (p.idea ? `\n\nWhat the musician wants the song to be:\n${ideaText(p.idea)}` : '') + countedLyrics(p.lyrics)
+
+/** The lyrics with the number of syllables under each header, so the music can make time for them. */
+function countedLyrics(lyrics: string): string {
+  const blocks = lyricBlocks(lyrics)
+  if (!blocks.length) return ''
+  return `\n\nLyrics:\n${blocks.map((b) => [
+    `${b.label ? `[${b.label}]` : ''}${b.lines.length ? `${b.label ? ' ' : ''}(${b.lines.reduce((n, l) => n + countSyllables(l), 0)} syllables)` : ''}`, ...b.lines
+  ].join('\n')).join('\n\n')}`
+}
+
+/** The words a section's melody has to carry, counted, and how short its notes may get. */
+function wordsFor(p: Project, section: Section): string {
+  if (!p.parts.some((x) => !x.locked && isMelodyPart(x))) return ''
+  const words = lyricsBySlot(p)
+  const at = layout(p).find((l) => l.section.id === section.id && words.has(l.slot.id))
+  if (!at) return ''
+  const shortest = [1, 2, 3, 4].find((s) => s * stepSeconds(p.bpm) >= 0.19) ?? 4
+  const lines = words.get(at.slot.id)!.map((l, i) => `${i + 1}. ${l} (${countSyllables(l)})`)
+  return `\n\nWords sung here, with their syllables counted. The Vocal part has exactly that many notes for each line, and never less than ${shortest} step${shortest === 1 ? '' : 's'} from one note to the next, or nobody can sing it:\n${lines.join('\n')}`
+}
+
+/** Sections laid out from a plan, waiting for their first notes. */
+const laidOut = (p: Project) => !!p.idea?.sections?.length && !p.lanes.some((l) => l.clips.length) && p.sections.every((s) => Object.values(s.notes).every((n) => !n.length))
 
 const turns = (history: ChatTurn[]) => history.slice(-8).map((t) => ({ role: t.role, content: t.text }))
 
@@ -247,7 +279,8 @@ export function applyPlan(p: Project, plan: SongPlan): Project {
   // Neither played parts nor recordings survive a change of tempo or key.
   const lockedMusic = locked.length > 0 || p.lanes.some((l) => l.clips.length)
   const next: Project = {
-    ...p, title: plan.title, swing: plan.swing, parts,
+    // A title the musician chose for their plan stays.
+    ...p, title: p.idea?.title === p.title ? p.title : plan.title, swing: plan.swing, parts,
     bpm: lockedMusic ? p.bpm : plan.bpm, key: lockedMusic ? p.key : plan.key
   }
   return normalizeProject(relayout(next, { sections, slots }))
@@ -283,7 +316,7 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
         content: [
           // The same for every section written after the first, so it is only paid for once.
           { type: 'text', text: shared, cache_control: { type: 'ephemeral' } },
-          { type: 'text', text: `Write "${target.name}": ${target.bars} bars, steps 0 to ${target.bars * STEPS_PER_BAR - 1}.${lockedNotes}` }
+          { type: 'text', text: `Write "${target.name}": ${target.bars} bars, steps 0 to ${target.bars * STEPS_PER_BAR - 1}.${wordsFor(p, section)}${lockedNotes}` }
         ]
       }
     ],
@@ -306,9 +339,12 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
 /** Plan the song, then write what the plan asks for. */
 async function composeWhole(ai: AiContext, req: ComposeSongRequest, stage: OnStage): Promise<ComposeSongResult> {
   stage('Planning the song')
+  const p = req.project
+  const notes = p.idea ? ideaContext(undefined, req.notes ?? []) : ''
+  const fresh = laidOut(p) ? '\n\nNothing is composed yet. The musician planned these sections, so write all of them and keep their names, their order and the title. Tempo, key and instruments are yours to choose.' : ''
   const planned = await callJson(ai, {
     system: PLAN_SYSTEM,
-    messages: [...turns(req.history), { role: 'user', content: `Current song:\n${describeSong(req.project)}${lyricsBlock(req.project)}\n\nRequest: ${req.prompt}` }],
+    messages: [...turns(req.history), { role: 'user', content: `${notes}Current song:\n${describeSong(p)}${lyricsBlock(p)}${fresh}\n\nRequest: ${req.prompt}` }],
     schema: PLAN_SCHEMA as unknown as Record<string, unknown>
   })
   if (!planned.ok) return planned
@@ -406,7 +442,7 @@ async function composeOne(ai: AiContext, req: ComposeSongRequest, stage: OnStage
   const loop = loopOf(p, section.id)
   const others = p.sections.filter((s) => s.id !== section.id)
   const context = others.length
-    ? `The loop is the "${section.name}" section of a full song. Change only this section. Tempo, key and swing belong to the whole song, so keep them unless the request is about them.\n${describeSong(p)}\n\nFor reference, "${others[0].name}":\n${notesJson(p, others[0])}${lyricsBlock(p)}`
+    ? `The loop is the "${section.name}" section of a full song. Change only this section. Tempo, key and swing belong to the whole song, so keep them unless the request is about them.\n${describeSong(p)}\n\nFor reference, "${others[0].name}":\n${notesJson(p, others[0])}${lyricsBlock(p)}${wordsFor(p, section)}`
     : ''
   const res = await compose(ai, {
     prompt: req.prompt, song: loop, history: req.history, lockedTrackIds: loop.tracks.filter((t) => t.locked).map((t) => t.id)

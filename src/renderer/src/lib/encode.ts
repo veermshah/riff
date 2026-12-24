@@ -2,11 +2,12 @@ import type { FileKind } from '@shared/ipc'
 import type { StoredAudio } from './audio'
 import { audioJob, type Control, type FileTags } from './audioJobs'
 
-export type AudioFormat = 'wav16' | 'wav24' | 'flac' | 'mp3'
+export type AudioFormat = 'wav16' | 'wav24' | 'flac16' | 'flac' | 'mp3'
 
 export const FORMATS: Record<AudioFormat, FileKind> = {
   wav16: { label: 'WAV audio (16-bit)', ext: ['wav'] },
   wav24: { label: 'WAV audio (24-bit)', ext: ['wav'] },
+  flac16: { label: 'FLAC audio (16-bit)', ext: ['flac'] },
   flac: { label: 'FLAC audio', ext: ['flac'] },
   mp3: { label: 'MP3 audio', ext: ['mp3'] }
 }

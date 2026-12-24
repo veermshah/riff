@@ -2,9 +2,8 @@
 // a port of this computer that only this computer can reach.
 // https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 
-import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto'
-import { createServer, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createPublicKey, verify } from 'node:crypto'
+import { challenge, random, same, viaBrowser } from '../loopback'
 
 export interface Endpoints {
   issuer: string
@@ -60,11 +59,6 @@ export class AuthError extends Error {
   }
 }
 
-const random = () => randomBytes(32).toString('base64url')
-const same = (a: string, b: string) => {
-  const hash = (s: string) => createHash('sha256').update(s).digest()
-  return timingSafeEqual(hash(a), hash(b))
-}
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 // ---------------------------------------------------------------------------
@@ -165,25 +159,8 @@ export function verifyIdToken(jwt: string, want: { issuer: string; clientId: str
 }
 
 // ---------------------------------------------------------------------------
-// The browser's way back
+// Signing in
 // ---------------------------------------------------------------------------
-
-const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
-
-/** What the browser shows at the end. Plain page, no scripts, nothing loaded from elsewhere. */
-function page(res: ServerResponse, status: number, title: string, text: string) {
-  res.writeHead(status, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-    'Cache-Control': 'no-store',
-    'Referrer-Policy': 'no-referrer',
-    'X-Content-Type-Options': 'nosniff',
-    Connection: 'close'
-  })
-  res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Riff</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe6;color:#07558e;font:17px/1.5 'Courier New',monospace}main{max-width:32em;padding:32px;border:2px solid #0a6db3;border-radius:9px;margin:16px}h1{margin:0 0 12px;color:#4a2c92;font:400 34px/1.1 'Cooper Black',Georgia,serif}p{margin:0}</style>
-<main><h1>${html(title)}</h1><p>${html(text)}</p></main></html>`)
-}
 
 export interface SignIn {
   at: Endpoints
@@ -200,46 +177,11 @@ export interface SignIn {
 export async function signIn({ at, hostId, account, open, signal, timeout = PATIENCE }: SignIn): Promise<{ registration: Registration; tokens: Tokens }> {
   // Fresh for every attempt, and never written down.
   const [state, nonce, verifier] = [random(), random(), random()]
-  const server = createServer({ requestTimeout: 10_000, maxHeaderSize: 16_384 })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', () => reject(new AuthError("Riff couldn't open the page ChatGPT answers to. Restart Riff and try again.")))
-    server.listen(0, '127.0.0.1', resolve)
-  })
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`
-  const redirect = `http://${host}${CALLBACK}`
-
-  let stop: (err: AuthError) => void = () => {}
-  const cancelled = () => stop(new AuthError('', 'cancelled'))
-  const timer = setTimeout(() => stop(new AuthError('Nobody finished signing in, so Riff stopped waiting. Try again.')), timeout)
-  try {
-    const finished = new Promise<{ registration: Registration; tokens: Tokens }>((resolve, reject) => {
-      stop = reject
-      let used = false
-      server.on('request', (req, res) => {
-        const url = URL.parse(req.url ?? '', `http://${host}`)
-        // A web page can point a name of its own at this computer, but can't fake the Host header.
-        if (req.method !== 'GET' || req.headers.host !== host || url?.pathname !== CALLBACK) return page(res, 404, 'Nothing here', 'This page is only used while you sign in to Riff.')
-        // Any web page can knock here. Only the answer to this sign-in counts, and a wrong one doesn't end it.
-        if (!same(url.searchParams.get('state') ?? '', state)) return page(res, 400, 'Not signed in', "This answer doesn't match the sign-in Riff is waiting for, so it was ignored. Go back to Riff and try again.")
-        if (used) return page(res, 410, 'Already used', 'This sign-in has already been answered. You can close this tab.')
-        used = true
-        finish(url.searchParams).then(
-          (done) => {
-            page(res, 200, "You're signed in", 'You can close this tab and go back to Riff.')
-            resolve(done)
-          },
-          (err: unknown) => {
-            const e = err instanceof AuthError ? err : new AuthError('Something went wrong while signing in. Try again.')
-            page(res, 400, 'Not signed in', e.message)
-            reject(e)
-          }
-        )
-      })
-    })
-    signal?.addEventListener('abort', cancelled, { once: true })
-    if (signal?.aborted) cancelled()
-
-    const query = new URLSearchParams({
+  return viaBrowser({
+    who: 'ChatGPT', path: CALLBACK, state, finish, open, signal, timeout,
+    fail: (message, kind) => new AuthError(message, kind),
+    known: (err) => err instanceof AuthError,
+    address: (redirect) => `${at.authorize}?${new URLSearchParams({
       client_id: account?.clientId ?? NEW_CLIENT,
       ...(account ? { login_hint: account.email } : { agent_name_hint: 'Riff' }),
       ...(account?.askAgain ? { prompt: 'consent' } : {}),
@@ -250,20 +192,12 @@ export async function signIn({ at, hostId, account, open, signal, timeout = PATI
       resource: RESOURCE,
       state,
       nonce,
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge: challenge(verifier),
       code_challenge_method: 'S256'
-    })
-    if (!signal?.aborted) await open(`${at.authorize}?${query}`).catch(() => stop(new AuthError("Riff couldn't open your browser. Set a default browser on this computer and try again.")))
-    return await finished
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', cancelled)
-    // Let the last page reach the browser, then shut the door.
-    server.close()
-    setTimeout(() => server.closeAllConnections(), 500).unref()
-  }
+    })}`
+  })
 
-  async function finish(q: URLSearchParams) {
+  async function finish(q: URLSearchParams, redirect: string) {
     if (q.has('iss') && q.get('iss') !== at.issuer) throw new AuthError('The answer came from somewhere other than ChatGPT, so it was ignored. Try again.')
     const error = q.get('error')
     if (error === 'access_denied') throw new AuthError("You didn't allow it, so nothing was connected.")
