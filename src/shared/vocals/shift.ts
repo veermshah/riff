@@ -223,13 +223,25 @@ function extend(x: Float32Array, marks: number[], free: number, next: number): n
 // Laying them out again
 // ---------------------------------------------------------------------------
 
+/** Which moment of the original is heard when. Has to run at normal speed outside voiced stretches. */
+export interface TimeMap {
+  /** Seconds of the original heard at a moment of the result. */
+  source: (time: number) => number
+  /** Where in the result a moment of the original goes. */
+  place: (source: number) => number
+  /** Seconds. */
+  length: number
+}
+
 export interface Move {
-  /** Semitones to add at a time (seconds into the take). */
-  shift: (time: number) => number
+  /** Semitones to add at a time (seconds into the original, and into the result). */
+  shift: (time: number, at: number) => number
   /** Semitones to move the size of the voice: up is smaller and brighter. */
   formant?: number
   /** Seconds the result trails the original, for doubles. Has to be steady outside voiced stretches. */
   delay?: (time: number) => number
+  /** Lays the sound out along other times altogether, for singing something longer than it was spoken. */
+  time?: TimeMap
   onProgress?: (done: number) => void
 }
 
@@ -255,34 +267,43 @@ function reader(cut: number): Float32Array {
 const PLAIN = reader(0.97)
 
 export function layOut(x: Float32Array, sampleRate: number, pulses: Pulses, move: Move): Float32Array {
-  const out = new Float32Array(x.length)
+  const { time } = move
+  const out = new Float32Array(time ? Math.round(time.length * sampleRate) : x.length)
   const late = (at: number) => (move.delay ? move.delay(at / sampleRate) * sampleRate : 0)
+  const sourceOf = (at: number) => (time ? time.source(at / sampleRate) * sampleRate : at - late(at))
+  // Held sounds come from a few pulses used again and again. In a fixed order that would hum along.
+  let seed = 1
+  const chance = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   const size = 2 ** ((move.formant ?? 0) / 12)
   const table = size > 1.001 ? reader(0.97 / size) : PLAIN
   // How much of the original is left: all of it between voiced stretches, none inside one.
-  const keep = new Float32Array(x.length).fill(1)
+  const keep = new Float32Array(out.length).fill(1)
   pulses.forEach((marks, n) => {
     move.onProgress?.(n / pulses.length)
     const K = marks.length
     const end = marks[K - 1]
     // Lay the new pulses out first: each distance is the voice's own, stretched or squeezed.
-    const to: number[] = [marks[0] + late(marks[0])]
+    const to: number[] = [time ? time.place(marks[0] / sampleRate) * sampleRate : marks[0] + late(marks[0])]
     const from: number[] = [0]
     let k = 0
     for (;;) {
       const at = to[to.length - 1]
-      const source = at - late(at)
+      const source = sourceOf(at)
       while (k + 2 < K && marks[k + 1] <= source + 0.01) k++
       const T = marks[k + 1] - marks[k]
-      const ratio = 2 ** (move.shift(source / sampleRate) / 12)
+      const ratio = 2 ** (move.shift(source / sampleRate, at / sampleRate) / 12)
       const then = at + T / ratio
-      const there = then - late(then)
+      const there = sourceOf(then)
       if (there > end + T * 0.5) break
       let j = k
       while (j + 1 < K && Math.abs(marks[j + 1] - there) <= Math.abs(marks[j] - there)) j++
+      if (time && there - source < 0.6 * (then - at)) {
+        const near = Math.min(K - 1, Math.max(0, j + Math.floor(chance() * 5) - 2))
+        j = near === from[from.length - 1] ? Math.min(K - 1, j + 1) : near
+      }
       to.push(then)
       from.push(j)
-      if (to.length > 20 * K) break
+      if (to.length > (time ? 400 : 20) * K) break
     }
     const J = to.length
     keep.fill(0, Math.max(0, Math.ceil(to[0])), Math.max(0, Math.floor(to[J - 1]) + 1))
@@ -298,8 +319,9 @@ export function layOut(x: Float32Array, sampleRate: number, pulses: Pulses, move
       if (j === J - 1) fade(keep, to[j], after)
     }
   })
-  for (let i = 0; i < x.length; i++) {
-    if (keep[i] > 0) out[i] += keep[i] * (x[i - (move.delay ? Math.round(late(i)) : 0)] ?? 0)
+  const moved = !!(move.delay || time)
+  for (let i = 0; i < out.length; i++) {
+    if (keep[i] > 0) out[i] += keep[i] * (x[moved ? Math.round(sourceOf(i)) : i] ?? 0)
   }
   return out
 }
