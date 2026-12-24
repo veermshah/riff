@@ -48,6 +48,38 @@ export interface TuneSettings {
   speed: number
   /** Pull to the notes of the Vocal track when there is one, else to the key. */
   followMelody: boolean
+  /** 0..1: how much of the voice's own unsteadiness inside a note stays. Takes from older versions leave this and the ones below out. */
+  humanize?: number
+  /** 0..2: how much of the sung vibrato stays; 1 is as sung. */
+  vibrato?: number
+  /** Semitones the size of the voice moves: up is smaller and brighter. */
+  formant?: number
+  /** Notes to pull to (0 is C, 11 is B) when the singer picked their own instead of the key's. */
+  notes?: number[]
+}
+
+export type FullTune = Required<Omit<TuneSettings, 'notes'>> & Pick<TuneSettings, 'notes'>
+
+/** Fill in what older takes don't say. Their faster settings also flattened the vibrato, so that is kept. */
+export const fullTune = (t: TuneSettings): FullTune => ({
+  ...t, humanize: t.humanize ?? clamp(t.speed / 0.2, 0, 1), vibrato: t.vibrato ?? clamp((t.speed - 0.01) / 0.04, 0, 1), formant: t.formant ?? 0
+})
+
+export function normalizeTune(raw: unknown): TuneSettings {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const some = (key: 'humanize' | 'vibrato' | 'formant', lo: number, hi: number) => (typeof r[key] === 'number' ? { [key]: clamp(num(r[key], 0), lo, hi) } : {})
+  const notes = Array.isArray(r.notes) ? [...new Set(r.notes.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 12))].sort((a, b) => a - b) : []
+  // Brand new settings come whole; ones from an older version keep their gaps.
+  const base = 'speed' in r || 'strength' in r ? { on: true, strength: DEFAULT_TUNE.strength, speed: DEFAULT_TUNE.speed, followMelody: true } : DEFAULT_TUNE
+  return {
+    ...base,
+    on: r.on !== false,
+    strength: clamp(num(r.strength, DEFAULT_TUNE.strength), 0, 1),
+    speed: clamp(num(r.speed, DEFAULT_TUNE.speed), 0, 0.5),
+    followMelody: r.followMelody !== false,
+    ...some('humanize', 0, 1), ...some('vibrato', 0, 2), ...some('formant', -6, 6),
+    ...(notes.length ? { notes } : {})
+  }
 }
 
 export const VOICES = ['aria', 'leo', 'robo'] as const
@@ -74,7 +106,7 @@ export interface VocalTake {
   voice?: VoiceId
 }
 
-export const DEFAULT_TUNE: TuneSettings = { on: true, strength: 0.85, speed: 0.06, followMelody: true }
+export const DEFAULT_TUNE: TuneSettings = { on: true, strength: 1, speed: 0.12, followMelody: true, humanize: 0.5, vibrato: 1, formant: 0 }
 
 export interface Song {
   title: string
@@ -185,7 +217,6 @@ export function normalizeSong(raw: unknown): Song {
   const vocals: VocalTake[] = vocalsRaw.slice(0, 8).flatMap((v) => {
     const vr = (v ?? {}) as Record<string, unknown>
     if (typeof vr.id !== 'string' || !vr.id) return []
-    const tr = (vr.tune ?? {}) as Record<string, unknown>
     const voice = (VOICES as readonly string[]).includes(vr.voice as string) ? (vr.voice as VoiceId) : undefined
     return [
       {
@@ -196,12 +227,7 @@ export function normalizeSong(raw: unknown): Song {
         duration: clamp(num(vr.duration, 0), 0, 600),
         volume: clamp(num(vr.volume, 0.9), 0, 1),
         muted: vr.muted === true,
-        tune: {
-          on: tr.on !== false,
-          strength: clamp(num(tr.strength, DEFAULT_TUNE.strength), 0, 1),
-          speed: clamp(num(tr.speed, DEFAULT_TUNE.speed), 0, 0.5),
-          followMelody: tr.followMelody !== false
-        },
+        tune: normalizeTune(vr.tune),
         ...(voice ? { voice } : {})
       }
     ]

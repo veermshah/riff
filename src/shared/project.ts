@@ -10,8 +10,9 @@ import { DEFAULT_MASTER, normalizeMaster, type MasterSettings } from './master'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { normalizeIdea, type SongIdea } from './planner'
 import { normalizeRelease, type ReleaseInfo } from './release'
+import { normalizeEdits, type TakeEdits } from './vocals/edits'
 import {
-  DEFAULT_TUNE, STEPS_PER_BAR, VOICES, clamp, cleanNotes, newId, normalizeSong, num, pitchToMidi, uniqueId,
+  STEPS_PER_BAR, VOICES, clamp, cleanNotes, newId, normalizeSong, normalizeTune, num, pitchToMidi, uniqueId,
   type Note, type Song, type Track, type TuneSettings, type VoiceId
 } from './song'
 
@@ -61,6 +62,8 @@ export interface Take {
   /** Where its pieces belong, once the sections it was sung over have been moved apart. */
   places?: Place[]
   tune: TuneSettings
+  /** Changes made to single notes. */
+  edits?: TakeEdits
   /** Generated vocals: which voice sang it. */
   voice?: VoiceId
   /** Set when an AI made this audio. */
@@ -502,16 +505,6 @@ export function guideFor(p: Project, take: Take, melody: Note[], clips: Clip[]):
 const str = (v: unknown, fallback: string, max: number) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : fallback)
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])
 
-export function normalizeTune(raw: unknown): TuneSettings {
-  const tr = (raw ?? {}) as Record<string, unknown>
-  return {
-    on: tr.on !== false,
-    strength: clamp(num(tr.strength, DEFAULT_TUNE.strength), 0, 1),
-    speed: clamp(num(tr.speed, DEFAULT_TUNE.speed), 0, 0.5),
-    followMelody: tr.followMelody !== false
-  }
-}
-
 function normalizePlace(raw: Record<string, unknown>, duration: number): Place {
   const offset = clamp(num(raw.offset, 0), 0, duration)
   return { start: clamp(num(raw.start, 0), 0, 1e5), offset, length: clamp(num(raw.length, 0), 0, duration - offset) }
@@ -524,12 +517,13 @@ function normalizeLane(raw: Record<string, unknown>): Lane {
     seen.add(t.id)
     const voice = (VOICES as readonly string[]).includes(t.voice as string) ? (t.voice as VoiceId) : undefined
     const source = normalizeSource(t.source)
+    const edits = normalizeEdits(t.edits)
     const kind: TakeKind = t.kind === 'generated' || t.kind === 'imported' ? t.kind : 'recorded'
     const duration = clamp(num(t.duration, 0), 0, MAX_TAKE)
     const places = list(t.places).slice(0, MAX_LIST).map((x) => normalizePlace(x, duration)).filter((x) => x.length > 0)
     return [{
       id: t.id.slice(0, 60), name: str(t.name, 'Take', 60), kind, start: clamp(num(t.start, 0), 0, 1e5), duration, ...(places.length ? { places } : {}),
-      tune: normalizeTune(t.tune), ...(voice ? { voice } : {}), ...(source ? { source } : {})
+      tune: normalizeTune(t.tune), ...(edits ? { edits } : {}), ...(voice ? { voice } : {}), ...(source ? { source } : {})
     }]
   })
   const byId = new Map(takes.map((t) => [t.id, t]))
