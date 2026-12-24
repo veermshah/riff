@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { deleteTake, hearTake, layout, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
+import { deleteTake, hearTake, layout, placesOf, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
 import { STEPS_PER_BAR, VOICES } from '@shared/song'
 import type { Player } from '../hooks/usePlayer'
 import type { Edit } from '../hooks/useProject'
@@ -149,16 +149,16 @@ function TakeRow({ take, lane, project, player, barW, ink, peaks, selected, onSe
   const { sweep, handlers } = useSweep(barW, snapFor(barW), player.total, (r) => { onSelect(); onUse(...r) }, onSelect)
 
   const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => {
-    const x = take.start * px
-    const tw = Math.min(w - x, (take.duration / stepSec) * px)
-    if (peaks) {
+    for (const { start, offset, length } of placesOf(take)) {
+      const x = start * px
+      const tw = Math.min(w - x, (length / stepSec) * px)
       g.fillStyle = paper(0.45)
-      drawWave(g, peaks, 0, (tw / px) * stepSec, x, tw, h, scaleOf(peaks))
+      if (peaks && tw > 0) drawWave(g, peaks, offset, (tw / px) * stepSec, x, tw, h, scaleOf(peaks))
     }
-    // The parts you hear, where they were sung.
+    // The parts you hear.
     for (const c of lane.clips) {
       if (c.take !== take.id) continue
-      const cx = x + (c.offset / stepSec) * px
+      const cx = c.start * px
       const cw = Math.min(w - cx, (c.length / stepSec) * px)
       g.fillStyle = paper(0.16)
       g.fillRect(cx, 0, cw, h)

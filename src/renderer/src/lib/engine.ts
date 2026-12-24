@@ -149,7 +149,11 @@ export class Engine {
   }
 
   setLoop(loop: Range | null) {
+    const was = this.seq.loop
+    if (was?.[0] === loop?.[0] && was?.[1] === loop?.[1]) return
     this.seq.loop = loop
+    // Audio that is playing was cut to fit the old loop, or would run past the end of the new one.
+    this.refreshLanes((this.song?.lanes ?? []).map((l) => l.id))
   }
 
   stop() {
