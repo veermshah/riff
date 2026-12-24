@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import example from '../examples/late-night-tape.riff.json'
 import {
-  addSection, applyLoop, emptyProject, flatten, guideFor, hearTake, layout, loopOf, moveSlot, newLane, newSection, nextName,
-  normalizeProject, removeSlot, repeatSlot, splitSlot, stepSeconds, totalSteps, updateSection, type Lane, type Project, type Take
+  addSection, adoptRewrite, applyLoop, emptyProject, flatten, guideFor, hasRoom, hearTake, layout, loopOf, moveSlot, newLane, newSection, nextName,
+  normalizeProject, placesOf, removeSlot, repeatSlot, splitSlot, stepSeconds, totalSteps, updateSection, type Lane, type Project, type Take
 } from '@shared/project'
 import { DEFAULT_TUNE, normalizeSong, type Note } from '@shared/song'
 
@@ -65,10 +65,24 @@ describe('normalizeProject', () => {
     expect(p.sections.map((s) => s.id)).toEqual(['a'])
     expect(p.sections[0].notes.d).toEqual([note('kick', 0)])
   })
-  it('stops at ten minutes', () => {
-    const p = normalizeProject({ bpm: 60, sections: [{ id: 'a', name: 'V', bars: 16 }], slots: Array.from({ length: 60 }, (_, i) => ({ id: `${i}`, section: 'a' })) })
-    expect(totalSteps(p) * stepSeconds(p.bpm)).toBeLessThanOrEqual(600)
-    expect(p.slots.length).toBe(9)
+  it('opens a saved song whole, even past the limits for making it longer', () => {
+    const takes = Array.from({ length: 130 }, (_, i) => take(`v${i}`, 0, 8))
+    const lanes = Array.from({ length: 20 }, (_, i) => ({ ...newLane(`Vocal ${i}`, 'vocal'), takes: i ? [] : takes }))
+    lanes[0] = hearTake(lanes[0], 'v129', 0, 64, 0.125)
+    // Slowed down after it was arranged: 40 sections of 16 bars at 60 bpm is over 40 minutes.
+    const sections = Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, name: `Part ${i}`, bars: 16 }))
+    const p = normalizeProject({ bpm: 60, sections, slots: sections.map((s) => ({ id: s.id, section: s.id })), lanes })
+    expect([p.sections.length, p.slots.length, p.lanes.length, p.lanes[0].takes.length]).toEqual([40, 40, 20, 130])
+    expect(p.lanes[0].clips[0].take).toBe('v129')
+    expect(hasRoom(p, 1)).toBe(false)
+    expect(hasRoom(song(), 1)).toBe(true)
+  })
+  it('plays a file whose ids clash with names every object has', () => {
+    const p = normalizeProject({
+      sections: [{ id: 's', name: 'V', bars: 1, notes: { constructor: [note('C4', 0)], keys: [note('E4', 0)] } }],
+      parts: [{ id: 'constructor', name: 'A', instrument: 'keys' }, { id: 'toString', name: 'B', instrument: 'keys' }, { id: 'keys', name: 'C', instrument: 'keys' }]
+    })
+    expect(flatten(p).tracks.map((t) => t.notes.map((n) => n.pitch))).toEqual([['C4'], [], ['E4']])
   })
 })
 
@@ -138,6 +152,83 @@ describe('vocals follow their sections', () => {
     expect(spans(updateSection(sung(), 'c', { bars: 1 }))).toEqual([['a', 0, 88, 0]])
     const p = updateSection(sung(), 'v', { bars: 1 })
     expect(spans(p)).toEqual([['a', 0, 16, 0], ['a', 16, 72, 4]])
+  })
+  it('keeps a long backing track whole under new sections', () => {
+    // A three minute song imported over a two bar loop.
+    const track = { ...newLane('Track', 'music'), takes: [take('m', 0, 180)], clips: [{ id: 'c', take: 'm', start: 0, offset: 0, length: 180 }] }
+    const loop = normalizeProject({ bpm: 120, sections: [{ id: 'v', name: 'Verse', bars: 2 }], slots: [{ id: '1', section: 'v' }], lanes: [track] })
+    const whole = [['m', 0, 1440, 0]]
+    const built = addSection(repeatSlot(loop, '1'), newSection('Chorus', 4))
+    expect(spans(built)).toEqual(whole)
+    // An intro in front moves all of it; swapping sections and back leaves it as it was.
+    expect(spans(addSection(built, newSection('Intro', 1), 0))).toEqual([['m', 16, 1456, 0]])
+    const swapped = moveSlot(built, built.slots[2].id, 0)
+    expect(spans(swapped)).toEqual([['m', 0, 64, 8], ['m', 64, 128, 0], ['m', 128, 1440, 16]])
+    expect(spans(moveSlot(swapped, built.slots[2].id, 2))).toEqual(whole)
+    // Taking the last section away takes its bars with it, not the rest of the track.
+    expect(spans(removeSlot(built, built.slots[2].id))).toEqual([['m', 0, 64, 0], ['m', 64, 1376, 16]])
+  })
+  it('uses other takes where their section is now', () => {
+    let lane: Lane = { ...newLane('Vocal', 'vocal'), takes: [take('a', 0, 10), take('b', 0, 10)] }
+    lane = hearTake(lane, 'a', 0, 80, 0.125)
+    // An intro in front, and a bridge between the first verse and the chorus.
+    const p = addSection(addSection(song([lane]), newSection('Intro', 1), 0), newSection('Bridge', 1), 2)
+    expect(placesOf(p.lanes[0].takes[1])).toEqual([{ start: 16, offset: 0, length: 4 }, { start: 64, offset: 4, length: 6 }])
+    const heard = (from: number, to: number) => spans({ ...p, lanes: [hearTake(p.lanes[0], 'b', from, to, 0.125)] })
+    expect(heard(0, 999)).toEqual([['b', 16, 48, 0], ['b', 64, 112, 4]])
+    expect(heard(64, 80)).toEqual([['a', 16, 48, 0], ['b', 64, 80, 4], ['a', 80, 112, 6]])
+    expect(normalizeProject(JSON.parse(JSON.stringify(p))).lanes).toEqual(p.lanes)
+    // Back together again, it is one stretch like before.
+    const back = removeSlot(removeSlot(p, p.slots[2].id), p.slots[0].id)
+    expect(back.lanes[0].takes.map((t) => [t.start, t.places])).toEqual([[0, undefined], [0, undefined]])
+  })
+  it('keeps a pickup and a tail with their phrase', () => {
+    // Sung over the chorus (steps 32 to 48), starting half a second early and ringing on half a second.
+    const p = song([hearTake({ ...newLane('Vocal', 'vocal'), takes: [take('a', 28, 3)] }, 'a', 0, 999, 0.125)])
+    expect(spans(p)).toEqual([['a', 28, 52, 0]])
+    expect(spans(addSection(p, newSection('Break', 1), 1))).toEqual([['a', 44, 68, 0]])
+    expect(spans(addSection(p, newSection('Break', 1), 2))).toEqual([['a', 28, 52, 0]])
+    expect(spans(moveSlot(p, '2', 2))).toEqual([['a', 60, 84, 0]])
+    expect(moveSlot(p, '2', 2).lanes[0].takes[0]).toMatchObject({ start: 60 })
+    // Nothing plays before the song starts.
+    expect(spans(moveSlot(p, '2', 0))).toEqual([['a', 0, 20, 0.5]])
+    expect(spans(removeSlot(p, '1'))).toEqual([['a', 0, 20, 0.5]])
+    expect(spans(removeSlot(p, '2'))).toEqual([])
+  })
+  it('puts a rewrite under the singing as it is by then', () => {
+    const given = sung()
+    const written = { ...addSection(given, newSection('Intro', 1), 0), title: 'New', bpm: 90, lyrics: 'old' }
+    const now = { ...given, lyrics: 'typed since', lanes: given.lanes.map((l) => ({ ...l, volume: 0.3 })) }
+    const p = adoptRewrite(now, written)
+    expect(spans(p)).toEqual([['a', 16, 104, 0]])
+    expect([p.title, p.lyrics, p.bpm, p.lanes[0].volume]).toEqual(['New', 'typed since', 120, 0.3])
+    expect(adoptRewrite({ ...now, lanes: [] }, written).bpm).toBe(90)
+  })
+  it('keeps what the musician did while a rewrite was being written', () => {
+    const given = song()
+    const written = normalizeProject({
+      ...given, title: 'New', bpm: 90, slots: [...given.slots, { id: '4', section: 'c' }],
+      sections: given.sections.map((s) => ({ ...s, notes: { keys: [note('A3', 0)], bass: [note('A1', 0)] } })),
+      parts: [...given.parts.filter((x) => x.id !== 'bass'), { id: 'new', name: 'Pad', instrument: 'pad' }]
+    })
+    // Meanwhile: a note drawn in the verse, the keys turned down, an instrument and a section added, and a bass line played.
+    const verse = given.sections[0]
+    let now: Project = {
+      ...given, title: 'Mine',
+      sections: [{ ...verse, notes: { ...verse.notes, keys: [note('C5', 8)], bass: [note('E2', 0)], lead: [note('G5', 0)] } }, given.sections[1]],
+      parts: [{ ...given.parts[0], volume: 0.2 }, given.parts[1], { ...given.parts[0], id: 'lead', name: 'Lead' }]
+    }
+    now = addSection(now, { ...newSection('Bridge', 2), id: 'b' }, 1)
+    const p = adoptRewrite(now, written, given)
+    expect([p.title, p.bpm]).toEqual(['Mine', 90])
+    expect(p.parts.map((x) => [x.id, x.id === 'keys' ? x.volume : 0])).toEqual([['keys', 0.2], ['new', 0], ['bass', 0], ['lead', 0]])
+    expect(p.sections[0].notes).toEqual({ keys: [note('C5', 8)], bass: [note('E2', 0)], lead: [note('G5', 0)] })
+    expect(p.sections[1].notes.keys).toEqual([note('A3', 0)])
+    expect(layout(p).map((l) => l.section.name)).toEqual(['Verse', 'Bridge', 'Chorus', 'Verse', 'Chorus'])
+    // An instrument deleted meanwhile stays deleted.
+    const without = adoptRewrite({ ...given, parts: given.parts.slice(1) }, written, given)
+    expect(without.parts.map((x) => x.id)).toEqual(['new'])
+    expect(without.sections[0].notes.keys).toBeUndefined()
   })
   it('leaves a repeat silent', () => {
     expect(spans(repeatSlot(sung(), '2'))).toEqual([['a', 0, 48, 0], ['a', 64, 104, 6]])

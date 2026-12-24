@@ -3,9 +3,10 @@
 
 import type { AiAuth } from './claude'
 import { writeLyrics } from './lyrics'
+import { planSong } from './planSong'
 import { normalizeProject } from './project'
+import { reviewSong } from './review'
 import { composeSong } from './songwriter'
-import { alignLyrics } from './vocals/score'
 import type { AiJob, AiJobs, AiProgress } from './ipc'
 
 type Runner<J extends AiJob> = (ai: Parameters<typeof composeSong>[0], req: AiJobs[J][0], stage: (text: string) => void) => Promise<AiJobs[J][1]>
@@ -13,7 +14,8 @@ type Runner<J extends AiJob> = (ai: Parameters<typeof composeSong>[0], req: AiJo
 const RUN: { [J in AiJob]: Runner<J> } = {
   composeSong: (ai, req, stage) => composeSong(ai, { ...req, project: normalizeProject(req.project) }, stage),
   writeLyrics,
-  alignLyrics
+  planSong,
+  reviewSong: (ai, req) => reviewSong(ai, { ...req, project: normalizeProject(req.project) })
 }
 
 export class AiRunner {
@@ -27,7 +29,7 @@ export class AiRunner {
   async run<J extends AiJob>(job: J, req: AiJobs[J][0]): Promise<AiJobs[J][1]> {
     if (!Object.hasOwn(RUN, job)) return { ok: false, error: 'Riff does not know how to do that.' }
     const auth = await this.auth()
-    if (!auth) return { ok: false, error: 'Add your Anthropic API key in Settings first.' }
+    if (!auth) return { ok: false, error: 'Connect an AI in Settings first.' }
     this.cancel(job)
     const ctrl = new AbortController()
     this.active.set(job, ctrl)

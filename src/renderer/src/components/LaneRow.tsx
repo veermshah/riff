@@ -1,14 +1,18 @@
-import { useCallback, useState } from 'react'
-import { deleteTake, hearTake, layout, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
+import { lazy, Suspense, useCallback, useState } from 'react'
+import { deleteTake, hearTake, layout, placesOf, slipTake, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
 import { STEPS_PER_BAR, VOICES } from '@shared/song'
+import { canLead } from '@shared/voiceLanes'
 import type { Player } from '../hooks/usePlayer'
 import type { Edit } from '../hooks/useProject'
 import type { Takes } from '../hooks/useTakes'
-import { voiceName, type Vocals } from '../hooks/useVocals'
+import type { Vocals } from '../hooks/useVocals'
+import { voiceName } from '../lib/guideVoice'
 import { INK } from '../lib/colors'
 import { CloseIcon } from './Icons'
 import { drawWave, snapFor, TimelineCanvas, useSweep } from './Timeline'
-import { TuneControls } from './TuneControls'
+import { TuneControls, VoiceControls } from './TuneControls'
+
+const PitchEditor = lazy(() => import('./PitchEditor').then((m) => ({ default: m.PitchEditor })))
 
 interface Props {
   project: Project
@@ -22,6 +26,8 @@ interface Props {
   onSelect: () => void
 }
 
+/** Seconds. Small enough to feel, too small to hear as a jump. */
+const NUDGE = 0.005
 const VOICE_INK = '#ffcbe6'
 const MUSIC_INK = '#ffe08a'
 const paper = (a: number) => `rgba(243, 239, 230, ${a})`
@@ -36,6 +42,7 @@ const scaleOf = (peaks: Float32Array | undefined) => {
 /** One strip of audio across the song: what you hear on top, every take underneath. */
 export function LaneRow({ project, lane, player, barW, takes, vocals, edit, selected, onSelect }: Props) {
   const [pickedTake, setPickedTake] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const ink = lane.kind === 'vocal' ? VOICE_INK : MUSIC_INK
   const stepSec = stepSeconds(project.bpm)
   const px = barW / STEPS_PER_BAR
@@ -43,7 +50,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
   const update = (patch: Partial<Lane>, record = true) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? { ...l, ...patch } : l)) }), record)
   const mapLane = (fn: (l: Lane) => Lane) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? fn(l) : l)) }))
   const take = lane.takes.find((t) => t.id === pickedTake) ?? lane.takes.find((t) => t.id === lane.clips[0]?.take) ?? lane.takes.at(-1)
-  const lost = lane.takes.some((t) => takes.missing.has(t.id))
+  const lost = lane.takes.some((t) => t.kind !== 'derived' && takes.missing.has(t.id))
 
   const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => {
     grid(g, project, px, h)
@@ -61,7 +68,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
     }
   }, [project, lane.clips, px, stepSec, takes.peaks, ink])
 
-  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? 'Generated voice' : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
+  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.follows ? 'Made from your voice' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? (lane.takes[0].singer ? 'AI voice' : 'Synthetic voice') : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
 
   return (
     <div className={`track lane${selected ? ' selected' : ''}${lane.muted ? ' muted' : ''}`}>
@@ -80,8 +87,9 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
       <TimelineCanvas width={width} height={58} draw={draw} onClick={onSelect} />
       {selected && lane.takes.length > 0 && (
         <>
-          {lane.takes.length > 1 && <p className="takes-help">Drag across a take to use that part of it. Riff blends the joins.</p>}
-          {[...lane.takes].reverse().map((t) => (
+          {lane.follows && <p className="takes-help">Made from your own singing, not by AI. It follows the lead: change its takes or tuning and this changes too.</p>}
+          {!lane.follows && lane.takes.length > 1 && <p className="takes-help">Drag across a take to use that part of it. Riff blends the joins.</p>}
+          {!lane.follows && [...lane.takes].reverse().map((t) => (
             <TakeRow
               key={t.id}
               take={t}
@@ -98,7 +106,21 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
               onDelete={() => mapLane((l) => deleteTake(l, t.id))}
             />
           ))}
-          {take?.kind === 'recorded' && <TuneControls project={project} take={take} busy={vocals.work.take === take.id} onTune={(tune) => vocals.retune(take.id, tune)} />}
+          {take?.kind === 'recorded' && (
+            <div className="vocal-settings">
+              <span>Timing of {take.name}</span>
+              <div className="seg">
+                <button onClick={(e) => mapLane((l) => slipTake(l, take.id, e.shiftKey ? -0.001 : -NUDGE, stepSec))} title="Move this take 5 ms earlier. With Shift: 1 ms">Earlier</button>
+                <button onClick={(e) => mapLane((l) => slipTake(l, take.id, e.shiftKey ? 0.001 : NUDGE, stepSec))} title="Move this take 5 ms later. With Shift: 1 ms">Later</button>
+              </div>
+              <small>5 ms a click. If you sound late, move it earlier.</small>
+            </div>
+          )}
+          {take?.kind === 'recorded' && <TuneControls project={project} take={take} onTune={(tune, settled) => vocals.retune(take.id, { tune }, settled)} onEditNotes={() => setEditing(true)} />}
+          {canLead(lane) && <VoiceControls project={project} lane={lane} edit={edit} />}
+          {editing && take?.kind === 'recorded' && (
+            <Suspense fallback={null}><PitchEditor project={project} lane={lane} take={take} player={player} vocals={vocals} onClose={() => setEditing(false)} /></Suspense>
+          )}
           {take?.kind === 'generated' && (
             <div className="vocal-settings">
               <span>Voice</span>
@@ -149,16 +171,16 @@ function TakeRow({ take, lane, project, player, barW, ink, peaks, selected, onSe
   const { sweep, handlers } = useSweep(barW, snapFor(barW), player.total, (r) => { onSelect(); onUse(...r) }, onSelect)
 
   const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => {
-    const x = take.start * px
-    const tw = Math.min(w - x, (take.duration / stepSec) * px)
-    if (peaks) {
+    for (const { start, offset, length } of placesOf(take)) {
+      const x = start * px
+      const tw = Math.min(w - x, (length / stepSec) * px)
       g.fillStyle = paper(0.45)
-      drawWave(g, peaks, 0, (tw / px) * stepSec, x, tw, h, scaleOf(peaks))
+      if (peaks && tw > 0) drawWave(g, peaks, offset, (tw / px) * stepSec, x, tw, h, scaleOf(peaks))
     }
-    // The parts you hear, where they were sung.
+    // The parts you hear.
     for (const c of lane.clips) {
       if (c.take !== take.id) continue
-      const cx = x + (c.offset / stepSec) * px
+      const cx = c.start * px
       const cw = Math.min(w - cx, (c.length / stepSec) * px)
       g.fillStyle = paper(0.16)
       g.fillRect(cx, 0, cw, h)

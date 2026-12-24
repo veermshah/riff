@@ -1,5 +1,9 @@
 import { callJson, type AiContext } from './claude'
+import { notesBlock, quoteFrom, type NoteText } from './notes'
+import { ideaText, type SongIdea } from './planner'
+import { describeRoom, misfits, type LyricRoom } from './singPlan'
 import type { Track } from './song'
+import { countSyllables } from './syllables'
 
 export interface LyricLine {
   text: string
@@ -19,7 +23,14 @@ export interface LyricsRequest {
   instruction: string
   /** When true, their lines must come back word for word. */
   keepMine: boolean
+  /** Lines that are too long to sing in time: rewrite these and nothing else. */
+  easier?: string[]
+  /** How many syllables there is time for in each section. */
+  room?: LyricRoom[]
   song: SongFacts
+  /** The plan for the song and the notes it came from, when there are any. */
+  idea?: SongIdea
+  notes?: NoteText[]
 }
 
 /** What a co-writer needs to know about the music. */
@@ -55,9 +66,10 @@ const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /**
  * Trust but verify: a line only counts as "mine" if it really matches one of
- * the musician's lines, and we report any of their lines that went missing.
+ * the musician's lines or stands word for word in one of their notes, and we
+ * report any of their lines that went missing.
  */
-export function checkLyrics(sections: LyricSection[], original: string): { sections: LyricSection[]; missing: string[] } {
+export function checkLyrics(sections: LyricSection[], original: string, notes: NoteText[] = []): { sections: LyricSection[]; missing: string[] } {
   const mine = userLines(original)
   // normalised text -> the writer's original spellings still unclaimed
   const pool = new Map<string, string[]>()
@@ -70,6 +82,8 @@ export function checkLyrics(sections: LyricSection[], original: string): { secti
         const left = pool.get(norm(l.text))
         // Matched one of theirs: use their exact spelling, not the model's copy.
         if (left?.length) return { text: left.shift()!, mine: true }
+        const quote = quoteFrom(l.text, notes, undefined, 3)
+        if (quote) return { text: quote.text, mine: true }
         return { text: l.text.trim(), mine: false }
       })
   }))
@@ -114,7 +128,8 @@ const SYSTEM = `You are a co-writer helping a songwriter finish lyrics inside Ri
 
 Write like a good collaborator, not a greeting card:
 - Match their voice: point of view, tense, vocabulary, tone and imagery. Extend their images and ideas instead of starting new ones.
-- Match their craft: follow the rhyme scheme they set up (or a natural one if none), keep line lengths and syllable counts close to theirs so the lines sing to the same melody, and keep stresses landing in similar places.
+- Match the music. You are told how many lines each section has room for and how many syllables fit in a line. A line with too many can't be sung in time, however good it is, so count every line. Shorter is easier: held notes and gaps sound better than crammed words. Where the melody is written, give each phrase its line with that many syllables, and put stressed syllables and open vowels on its long notes.
+- Match their craft: follow the rhyme scheme they set up (or a natural one if none), keep matching lines of a verse the same length so they sing to the same melody, and keep stresses landing in similar places.
 - Choruses should be short, repeatable and hold the song's central idea or hook; verses carry the story and specific detail; a bridge turns or reframes.
 - Prefer concrete, specific images over clichés and abstractions. Let it be singable: open vowels on long notes, no tongue-twisters.
 - Do only what was asked. "Finish this verse" means complete the current section, not write the whole song.
@@ -126,13 +141,25 @@ export function songContext(song: SongFacts): string {
   return `Song: "${song.title}", ${song.bpm} bpm, ${song.key}${parts ? `, instruments: ${parts}` : ''}.`
 }
 
+/** The plan and the notes behind it, for a prompt. */
+export function ideaContext(idea: SongIdea | undefined, notes: NoteText[]): string {
+  return [
+    idea && `My plan for this song:\n${ideaText(idea)}\n\n`,
+    notes.length && `My notes for it. Draw on what is specific in them, and don't invent facts about my life that aren't there. A line you take from them word for word is mine:\n\n${notesBlock(notes).text}\n\n`
+  ].filter(Boolean).join('')
+}
+
 export async function writeLyrics(ai: AiContext, req: LyricsRequest): Promise<LyricsResult> {
-  const keepRule = req.keepMine
-    ? 'Keep every one of my lines exactly as written, in the same order, and mark them mine: true. Write new lines around them.'
-    : 'You may revise my lines to improve them. Mark a line mine: true only if you left it exactly as I wrote it.'
+  const notes = (req.notes ?? []).filter((n) => n.text.trim())
+  const keepRule = req.easier?.length
+    ? `These lines have more syllables than there is time to sing:\n${req.easier.map((l) => `- ${l}`).join('\n')}\nRewrite each of them shorter, keeping its meaning, rhyme and place. Return every other line exactly as it is.`
+    : req.keepMine
+      ? 'Keep every one of my lines exactly as written, in the same order, and mark them mine: true. Write new lines around them.'
+      : 'You may revise my lines to improve them. Mark a line mine: true only if you left it exactly as I wrote it.'
+  const room = req.room ?? []
   const content = `${songContext(req.song)}
 
-My lyrics so far:
+${room.length ? `${describeRoom(room, req.song.bpm)}\n\n` : ''}${ideaContext(req.idea, notes)}My lyrics so far:
 ${req.lyrics.trim() || '(nothing yet)'}
 
 What I want: ${req.instruction}
@@ -161,11 +188,55 @@ ${keepRule}`
         : []
     }
   })
-  const checked = checkLyrics(raw, req.lyrics)
+  const checked = checkLyrics(raw, req.lyrics, notes)
+  await shorten(ai, checked.sections, room, req)
+  const dropped = req.easier?.length ? checked.missing.filter((l) => !req.easier!.some((x) => norm(x) === norm(l))) : checked.missing
   return {
     ok: true,
     sections: checked.sections,
-    missing: req.keepMine ? checked.missing : [],
+    missing: req.keepMine || req.easier?.length ? dropped : [],
     message: typeof parsed.message === 'string' && parsed.message ? parsed.message : 'Here you go.'
+  }
+}
+
+const SHORTER = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['lines'],
+  properties: {
+    lines: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['number', 'text'],
+        properties: { number: { type: 'integer' }, text: { type: 'string', description: 'The new line.' } }
+      }
+    }
+  }
+} as const
+
+/** Language models can't count syllables reliably, so Riff does, and sends back the lines there is no time for. */
+async function shorten(ai: AiContext, sections: LyricSection[], room: LyricRoom[], req: LyricsRequest): Promise<void> {
+  if (!room.length) return
+  for (let round = 0; round < 2; round++) {
+    const long = misfits(sections, room, req.song.bpm).filter((m) => !sections[m.section].lines[m.line].mine)
+    if (!long.length) return
+    const res = await callJson<{ lines?: unknown }>(ai, {
+      system: SYSTEM,
+      messages: [{
+        role: 'user',
+        content: `These are the lyrics:\n\n${sectionsToText(sections)}\n\nSome lines have more syllables than there is time to sing. Rewrite each one so it fits, keeping its meaning and its rhyme:\n${long.map((m, i) => `${i + 1}. "${m.text}" has ${m.syllables} syllables (counted for you, trust the number). ${m.max} is the most, ${Math.max(3, m.max - 2)} is better.`).join('\n')}`
+      }],
+      schema: SHORTER as unknown as Record<string, unknown>,
+      effort: 'low',
+      tooLongMessage: ''
+    })
+    // The lyrics are already good to use; what is still too long is marked for the musician.
+    if (!res.ok || !Array.isArray(res.data.lines)) return
+    for (const raw of res.data.lines as { number?: unknown; text?: unknown }[]) {
+      const m = long[Number(raw?.number) - 1]
+      if (!m || typeof raw.text !== 'string') continue
+      const text = raw.text.replace(/\s+/g, ' ').trim()
+      if (text && !HEADER.test(text) && countSyllables(text) < m.syllables) sections[m.section].lines[m.line] = { text, mine: false }
+    }
   }
 }

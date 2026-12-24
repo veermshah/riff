@@ -55,17 +55,23 @@ export class TakeWriter {
   private size = 0
   private n = 0
   private writing: Promise<unknown>
+  /** Frame the next sample belongs to. */
+  private at: number
 
   constructor(private draft: Draft) {
+    this.at = draft.frame
     this.writing = drafts.put(draft.id, draft)
   }
 
   add(c: Chunk) {
-    // Only what belongs to the take.
-    const skip = Math.max(0, this.draft.frame - c.frame)
+    // Only what belongs to the take, with silence for what never arrived, so everything keeps its place.
+    const skip = Math.max(0, this.at - c.frame)
     if (skip >= c.data.length) return
+    const missing = Math.max(0, c.frame - this.at)
+    if (missing) this.pending.push(new Float32Array(missing))
     this.pending.push(skip ? c.data.slice(skip) : c.data)
-    this.size += c.data.length - skip
+    this.size += missing + c.data.length - skip
+    this.at = c.frame + c.data.length
     if (this.size >= this.draft.sampleRate) this.flush()
   }
 

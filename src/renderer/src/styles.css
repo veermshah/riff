@@ -294,11 +294,10 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
 .rec-range { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .rec-range button.link { padding: 0; font-weight: 400; }
 .rec-range .link .ico { width: 13px; height: 13px; }
+.alert { margin: 0; padding: 10px 20px; background: var(--yellow); color: var(--purple); font-weight: 700; }
+.alert button { margin-left: 6px; }
 .notice { margin: 12px 20px 0; }
 .notice .link { padding: 0; }
-.singalong { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 104px; padding: 14px 20px 0; }
-.singalong p { margin: 0; font-size: 17px; color: var(--soft); }
-.singalong .now { font: 30px/1.2 var(--display); color: var(--purple); }
 .meter { display: flex; align-items: center; gap: 10px; }
 .meter-track { position: relative; width: 150px; height: 14px; border: 1.5px solid var(--ink); border-radius: 3px; overflow: hidden; }
 .meter.wide .meter-track { flex: 1; height: 20px; }
@@ -489,7 +488,7 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
   .sheet:not(.blank)::before { display: none; }
   .arrange { overflow: visible; }
   .sheet:not(.blank) .arrange { padding: 10px; }
-  .tabs, .kbd-panel, .section-bar, .rec-bar, .singalong { padding-left: 14px; padding-right: 14px; }
+  .tabs, .kbd-panel, .section-bar, .rec-bar { padding-left: 14px; padding-right: 14px; }
   .tabs { gap: 16px; overflow-x: auto; scrollbar-width: none; }
   .tabs button { font-size: 18px; flex-shrink: 0; }
   .strip-scroll, .notice { margin-left: 14px; margin-right: 14px; }

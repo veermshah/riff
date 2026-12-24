@@ -113,7 +113,8 @@ const COMMON: Record<string, string> = {
   some: 'S AH M', heart: 'HH AA R T', night: 'N AY T', light: 'L AY T', eyes: 'AY Z', all: 'AO L', don: 'D OW N', said: 'S EH D'
 }
 
-function wordToPhonemes(word: string): Phoneme[] {
+/** A word's sounds by spelling rules alone. */
+export function spellOut(word: string): Phoneme[] {
   const w = word.toLowerCase().replace(/[^a-z]/g, '')
   if (!w) return []
   if (COMMON[w]) return parsePhonemes(COMMON[w])
@@ -177,7 +178,7 @@ export function guessSyllables(lyrics: string): { text: string; phonemes: Phonem
     .filter(Boolean)
   const out: { text: string; phonemes: Phoneme[] }[] = []
   for (const word of words) {
-    const syl = syllabify(wordToPhonemes(word))
+    const syl = syllabify(spellOut(word))
     syl.forEach((phonemes, i) => out.push({ text: syl.length > 1 ? `${word.replace(/[^\w']/g, '')}${i ? `(${i + 1})` : ''}` : word.replace(/[^\w']/g, ''), phonemes }))
   }
   return out

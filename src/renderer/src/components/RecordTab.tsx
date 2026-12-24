@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { newLane, songSeconds, stepSeconds, type Project } from '@shared/project'
+import { MAX_LANES, newLane, songSeconds, stepSeconds, type Project } from '@shared/project'
 import { STEPS_PER_BAR } from '@shared/song'
 import type { AudioSettings } from '../hooks/useAudioPrefs'
 import type { Edit } from '../hooks/useProject'
@@ -12,6 +12,7 @@ import { clock } from '../lib/format'
 import { CloseIcon, SlidersIcon } from './Icons'
 import { BackingPanel } from './BackingPanel'
 import { GuideVoice } from './GuideVoice'
+import { HearYourself, useLiveTune } from './HearYourself'
 import { LaneRow } from './LaneRow'
 import { Meter } from './Meter'
 import { SingAlong } from './SingAlong'
@@ -45,11 +46,14 @@ export function RecordTab(props: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const barW = useBarWidth(scroller, project, player, zoom)
   const { region, cursor, slot, total } = player
-  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal')
+  // Doubles and harmonies are made from a lead, never sung into.
+  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal' && !l.follows)
   // Record onto the selected vocal track, or the last one that holds your own singing.
   const target = vocalLanes.find((l) => l.id === selected) ?? vocalLanes.filter((l) => !l.takes.some((t) => t.kind !== 'recorded')).at(-1)
   const range: [number, number] = region ?? [cursor, total]
   const { phase } = recorder
+  // Tuned the way the next take will be.
+  useLiveTune(project, target?.takes.at(-1)?.tune, recorder, audio.prefs.tuneMonitor)
   const measured = audio.prefs.latency[latencyKey(audio.prefs)] !== undefined
 
   const addLane = () => {
@@ -81,8 +85,8 @@ export function RecordTab(props: Props) {
           </span>
           <div className="rec-range">
             {region
-              ? <button className="link" onClick={() => player.setRegion(null)}><CloseIcon /> Clear selection</button>
-              : <button className="link" onClick={() => player.setRegion([slot.from, slot.to])}>Only the {slot.section.name}</button>}
+              ? <button className="link" disabled={recorder.busy} onClick={() => player.setRegion(null)}><CloseIcon /> Clear selection</button>
+              : <button className="link" disabled={recorder.busy} onClick={() => player.setRegion([slot.from, slot.to])}>Only the {slot.section.name}</button>}
             <label className="check" title="Goes round and round, and keeps every pass as its own take">
               <input type="checkbox" checked={loop} disabled={recorder.busy} onChange={(e) => {
                 setLoop(e.target.checked)
@@ -95,14 +99,19 @@ export function RecordTab(props: Props) {
         {recorder.micOn && <Meter level={recorder.level} />}
         <button onClick={props.onSetup} disabled={recorder.busy} title="Microphone, headphones, timing"><SlidersIcon /> Audio setup</button>
       </div>
+      <div className="rec-hear"><HearYourself audio={audio} recorder={recorder} compact /></div>
       {recorder.error && <p className="notice error-text">{recorder.error} <button className="link" onClick={() => recorder.setError('')}>OK</button></p>}
-      {!measured && !recorder.error && !recorder.busy && !project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded')) && (
-        <p className="notice">First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</p>
+      {!measured && !recorder.error && !recorder.busy && (
+        <p className="notice">
+          {project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded'))
+            ? <>Riff doesn’t know the delay of this mic and output yet, so your takes may land a little late. <button className="link" onClick={props.onSetup}>Measure it</button> once.</>
+            : <>First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</>}
+        </p>
       )}
-      <SingAlong project={project} player={player} />
+      <SingAlong project={project} player={player} onWriteMelody={props.composing || recorder.busy ? null : props.onWriteMelody} onEditLyrics={props.onWriteLyrics} />
       <div className="sheet">
         <main className="arrange">
-          <BackingPanel />
+          <BackingPanel onImport={props.onImport} />
           <div className="timeline" ref={scroller}>
             <div className="timeline-inner" style={{ width: Math.ceil((total / STEPS_PER_BAR) * barW) }}>
               <SongStrip project={project} player={player} barW={barW} edit={edit} playhead={false} />
@@ -126,7 +135,7 @@ export function RecordTab(props: Props) {
           </div>
           {!project.lanes.length && <p className="lane-empty">Press Record and sing. Your takes appear here, under the part of the song you sang them to.</p>}
           <div className="lane-actions">
-            <button onClick={addLane} disabled={recorder.busy}>Add a vocal track</button>
+            <button onClick={addLane} disabled={recorder.busy || project.lanes.length >= MAX_LANES} title={project.lanes.length >= MAX_LANES ? `A song can have ${MAX_LANES} audio tracks. Delete one to add another.` : undefined}>Add a vocal track</button>
             <button onClick={props.onImport} disabled={recorder.busy} title="Put any audio file on the timeline">Import audio</button>
             <span className="spacer" />
             {songSeconds(project) > 20 && (

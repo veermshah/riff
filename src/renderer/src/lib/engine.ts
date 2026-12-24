@@ -5,6 +5,7 @@ import { stepSeconds } from '@shared/project'
 import { LiveNotes } from '@shared/liveNotes'
 import { Board } from './board'
 import { playClip } from './audio'
+import { Output } from './output'
 import { loadInstrument } from './samples'
 import { Sequencer, type Range } from './sequencer'
 import { auditionPhrase, makeVoice, type Voice } from './voices'
@@ -35,6 +36,7 @@ export class Engine {
   private monitor = new Tone.Gain(1)
   // Not read from Tone's global: an export swaps that for its own while it sets up.
   private context = Tone.getContext() as Tone.Context
+  readonly output = new Output(this.context)
   private auditioner: { id: string; voice: Voice } | null = null
   private listeners = new Set<() => void>()
   /** What each lane last played, to spot changes made under a playing song. */
@@ -57,9 +59,8 @@ export class Engine {
   })
 
   constructor() {
-    const limiter = new Tone.Limiter(-1).toDestination()
-    this.board.master.chain(this.monitor, limiter)
-    this.clicker.chain(this.clicks, limiter)
+    this.board.master.chain(this.monitor, this.output.song)
+    this.clicker.chain(this.clicks, this.output.direct)
     this.context.on('tick', this.tick)
   }
 
@@ -108,8 +109,10 @@ export class Engine {
 
   // -- Transport --------------------------------------------------------------
 
-  /** Browsers' own limiter looks 6 ms ahead, so everything is heard that much late. */
-  readonly delay = 0.006
+  /** The limiter looks a little ahead, so everything is heard that much late. */
+  get delay() {
+    return this.output.delay
+  }
 
   get sampleRate() {
     return this.context.sampleRate
@@ -149,10 +152,15 @@ export class Engine {
   }
 
   setLoop(loop: Range | null) {
+    const was = this.seq.loop
+    if (was?.[0] === loop?.[0] && was?.[1] === loop?.[1]) return
     this.seq.loop = loop
+    // Audio that is playing was cut to fit the old loop, or would run past the end of the new one.
+    this.refreshLanes((this.song?.lanes ?? []).map((l) => l.id))
   }
 
   stop() {
+    this.stopReference()
     this.silence()
     this.metronome = false
     this.changed()
@@ -160,6 +168,9 @@ export class Engine {
 
   /** Current position in (fractional) steps as heard now, or -1 when stopped or still counting in. */
   position = (): number => this.seq.position(this.context.immediate())
+
+  /** Like position, but running up to the start during a count-in; null when stopped. */
+  approach = (): number | null => this.seq.approach(this.context.immediate())
 
   /** The clicks' own volume, 0..1. */
   setClickVolume(v: number) {
@@ -169,6 +180,28 @@ export class Engine {
   /** Headphone level of the music while recording, 0..1. The mix stays as it is. */
   setMusicVolume(v: number) {
     this.monitor.gain.rampTo(v, 0.03)
+  }
+
+  private reference: { src: Tone.ToneBufferSource; level: Tone.Gain } | null = null
+
+  /** Hear another recording in place of the song, which keeps running silently so switching back is instant. */
+  playReference(buffer: AudioBuffer, from: number, level: number) {
+    this.stopReference()
+    const gain = new Tone.Gain(level).connect(this.output.direct)
+    const src = new Tone.ToneBufferSource({ url: buffer, loop: true, fadeIn: 0.02, fadeOut: 0.02 }).connect(gain)
+    src.start(this.context.immediate() + 0.02, from)
+    this.reference = { src, level: gain }
+    this.output.songLevel(0)
+  }
+
+  /** Back to the song, at this level (linear). */
+  stopReference(song = 1) {
+    this.output.songLevel(song)
+    if (!this.reference) return
+    const { src, level } = this.reference
+    this.reference = null
+    src.onended = () => level.dispose()
+    src.stop(this.context.immediate())
   }
 
   private silence() {
@@ -308,6 +341,7 @@ export class Engine {
     this.auditioner?.voice.dispose()
     this.board.dispose()
     this.monitor.dispose()
+    this.output.dispose()
     this.clicker.dispose()
     this.clicks.dispose()
   }

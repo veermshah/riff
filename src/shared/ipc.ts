@@ -1,8 +1,10 @@
-import type { AiAuth } from './claude'
+import type { ChatGptAccount } from './chatgpt'
+import type { AiAuth, AiProvider } from './claude'
 import type { DesktopApi } from './desktop'
 import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
-import type { AlignRequest, AlignResult } from './vocals/score'
+import type { PlanSongRequest, PlanSongResult } from './planSong'
+import type { ReviewSongRequest, ReviewSongResult } from './review'
 import type { ComposeSongRequest, ComposeSongResult } from './songwriter'
 
 export interface ChatTurn {
@@ -28,8 +30,10 @@ export type ComposeResult =
 export interface AiJobs {
   composeSong: [ComposeSongRequest, ComposeSongResult]
   writeLyrics: [LyricsRequest, LyricsResult]
-  /** Fit the lyrics to the Vocal melody, syllable by syllable, for the singing voice. */
-  alignLyrics: [AlignRequest, AlignResult]
+  /** Notes to theme, hook and sections. */
+  planSong: [PlanSongRequest, PlanSongResult]
+  /** Measurements and lyrics to honest feedback with fixes. */
+  reviewSong: [ReviewSongRequest, ReviewSongResult]
 }
 export type AiJob = keyof AiJobs
 
@@ -42,11 +46,18 @@ export interface AiProgress {
 }
 
 export interface Settings {
-  hasApiKey: boolean
-  model: string
+  /** The AI that writes for Riff, or null until one is connected. */
+  ai: AiProvider | null
+  /** Which model to use from each. */
+  models: Record<AiProvider, string>
+  /** An Anthropic API key is saved. */
+  hasKey: boolean
+  /** The ChatGPT account signed in to, and the ones used before. Desktop only. */
+  chatgpt: { account: ChatGptAccount | null; saved: ChatGptAccount[] }
 }
 
-export type SettingsPatch = { apiKey?: string; model?: string }
+/** `model` is for the AI named in `ai`, or the one in use. */
+export type SettingsPatch = { apiKey?: string; ai?: AiProvider; model?: string }
 
 export interface FileKind {
   /** For the save and open dialogs. */
@@ -73,4 +84,4 @@ export interface RiffApi {
   desktop?: DesktopApi
 }
 
-export type { AiAuth }
+export type { AiAuth, AiProvider }

@@ -84,7 +84,7 @@ export function Ruler({ player, barW }: { player: Player; barW: number }) {
   })
   const shown = sweep ?? player.region
   return (
-    <div className="ruler" title="Click to start from here. Drag to pick a stretch to loop or record." {...handlers}>
+    <div className="ruler" title="Click to start from here. Drag to pick a stretch to loop or record." {...(player.locked ? {} : handlers)}>
       {Array.from({ length: Math.ceil(bars / every) }, (_, i) => <span key={i} style={{ left: i * every * barW }}>{i * every + 1}</span>)}
       {shown && <div className="region" style={{ left: (shown[0] / STEPS_PER_BAR) * barW, width: ((shown[1] - shown[0]) / STEPS_PER_BAR) * barW }} />}
     </div>

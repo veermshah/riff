@@ -91,12 +91,17 @@ export class Sequencer {
     }
   }
 
-  /** Bring a lane whose clips changed up to date, from `time` on. */
+  /** Hand out a lane's audio again from `time` on, after its clips or the loop changed. */
   refresh(lane: string, time: number) {
     if (!this.running) return
-    const at = this.position(time)
-    if (at < 0) return
-    this.underway(at, time, Math.max(at, this.next), lane)
+    // The song may not have started yet, or a jump back to the start of the loop may already be lined up.
+    this.anchors.forEach((a, i) => {
+      const jump = this.anchors[i + 1]?.time
+      if (jump !== undefined && jump <= time) return
+      const from = Math.max(time, a.time)
+      const step = a.step + (from - a.time) / this.stepSec
+      this.underway(step, from, jump === undefined ? Math.max(step, this.next) : a.step + (jump - a.time) / this.stepSec, lane, jump)
+    })
   }
 
   /** Where the song is at a moment in audio time, in steps; -1 when stopped or before it starts. */
@@ -104,6 +109,13 @@ export class Sequencer {
     let a: { time: number; step: number } | undefined
     for (const x of this.anchors) if (x.time <= time) a = x
     return a ? a.step + (time - a.time) / this.stepSec : -1
+  }
+
+  /** The same, but counting up to the start (below it) before the song begins; null when stopped. */
+  approach(time: number): number | null {
+    const first = this.anchors[0]
+    if (!this.running || !first) return null
+    return time < first.time ? first.step + (time - first.time) / this.stepSec : this.position(time)
   }
 
   private limit() {
@@ -116,21 +128,22 @@ export class Sequencer {
   }
 
   /** Clips that start before step `before` and still have something to play from `step` on. */
-  private underway(step: number, time: number, before: number, lane?: string) {
+  private underway(step: number, time: number, before: number, lane?: string, until?: number) {
     for (const c of this.clips) {
       if (lane && c.lane !== lane) continue
       const from = Math.max(c.clip.start, step)
       if (c.clip.start >= before) continue
       if (c.clip.start + c.clip.length / this.stepSec <= from) continue
-      this.emit(c.lane, c.clip, from, time + (from - step) * this.stepSec)
+      this.emit(c.lane, c.clip, from, time + (from - step) * this.stepSec, until)
     }
   }
 
-  private emit(lane: string, clip: Clip, from: number, time: number) {
+  private emit(lane: string, clip: Clip, from: number, time: number, until?: number) {
     const skipped = (from - clip.start) * this.stepSec
     let length = clip.length - skipped
     // A loop cuts audio at its end; the end of the song lets it ring out.
-    if (this.loop) length = Math.min(length, (this.limit() - from) * this.stepSec)
+    if (until !== undefined) length = Math.min(length, until - time)
+    else if (this.loop) length = Math.min(length, (this.limit() - from) * this.stepSec)
     if (length > 0.001) this.out.clip(lane, clip, time, clip.offset + skipped, length)
   }
 }
