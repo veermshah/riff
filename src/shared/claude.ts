@@ -1,9 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { openai, type ChatGptAuth } from './openai'
 
 export type StructuredResult = { ok: true; text: string } | { ok: false; error: string }
 
-/** Who answers: the musician's own Anthropic API key. */
-export interface AiAuth {
+/** The musician's own Anthropic API key. */
+export interface AnthropicAuth {
   provider: 'anthropic'
   apiKey: string
   model: string
@@ -11,9 +12,13 @@ export interface AiAuth {
   browser?: boolean
 }
 
+/** Who answers: whichever AI the musician connected. */
+export type AiAuth = AnthropicAuth | ChatGptAuth
+export type AiProvider = AiAuth['provider']
+
 /** What every AI feature gets besides its own request. */
-export interface AiContext {
-  auth: AiAuth
+export interface AiContext<A = AiAuth> {
+  auth: A
   onProgress: (chars: number) => void
   signal?: AbortSignal
 }
@@ -33,9 +38,13 @@ export async function callStructured(ai: AiContext, call: StructuredCall): Promi
   const messages = [...call.messages]
   // The API needs the conversation to start with a user turn.
   while (messages.length && messages[0].role !== 'user') messages.shift()
-  const first = await anthropic(ai, { ...call, messages })
+  const ask = () => {
+    const { auth } = ai
+    return auth.provider === 'chatgpt' ? openai({ ...ai, auth }, { ...call, messages }) : anthropic({ ...ai, auth }, { ...call, messages })
+  }
+  const first = await ask()
   // An answer that never matched the schema is worth one more try.
-  return first === 'mismatch' ? resolveMismatch(await anthropic(ai, { ...call, messages })) : first
+  return first === 'mismatch' ? resolveMismatch(await ask()) : first
 }
 
 const resolveMismatch = (r: StructuredResult | 'mismatch'): StructuredResult => (r === 'mismatch' ? { ok: false, error: BAD_JSON } : r)
@@ -53,7 +62,7 @@ export async function callJson<T = Record<string, unknown>>(ai: AiContext, call:
   return { ok: false, error: BAD_JSON }
 }
 
-async function anthropic({ auth, onProgress, signal }: AiContext, c: StructuredCall): Promise<StructuredResult | 'mismatch'> {
+async function anthropic({ auth, onProgress, signal }: AiContext<AnthropicAuth>, c: StructuredCall): Promise<StructuredResult | 'mismatch'> {
   const client = new Anthropic({ apiKey: auth.apiKey, dangerouslyAllowBrowser: auth.browser === true })
   try {
     const stream = client.beta.messages.stream(

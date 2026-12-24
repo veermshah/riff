@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { creditAi } from '@shared/backing'
+import { AI_NAMES } from '@shared/chatgpt'
 import type { AiProgress, Settings } from '@shared/ipc'
 import type { ComposeSongRequest, ComposeSongResult } from '@shared/songwriter'
 import { adoptRewrite, type Project } from '@shared/project'
@@ -85,7 +86,7 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
 
   const send = useCallback(async (prompt: string, ask: SongAsk = {}, ready = false): Promise<boolean> => {
     const { turns, settings } = now.current
-    if (!settings.hasApiKey && !ready) {
+    if (!settings.ai && !ready) {
       // Ask for sign-in at the moment it's needed, then carry on with this prompt.
       now.current.onNeedSetup(() => void send(prompt, ask, true))
       return false
@@ -94,11 +95,12 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
     setTurns((t) => [...t, { role: 'user', text: prompt }])
     setBusy(true)
     const given = latest.current
+    const by = api.getSettings().then((s) => AI_NAMES[s.ai ?? 'anthropic'])
     const job = api.ai('composeSong', { prompt, project: given, history, ...ask })
       .catch((err): ComposeSongResult => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
       .then(async (res) => {
         if (jobs.get(given.id) === job) jobs.delete(given.id)
-        await land(given, res.ok ? { ...res, project: creditAi(res.project, 'notes') } : res)
+        await land(given, res.ok ? { ...res, project: creditAi(res.project, 'notes', await by) } : res)
         return res.ok
       })
     jobs.set(given.id, job)

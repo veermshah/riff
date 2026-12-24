@@ -1,27 +1,14 @@
 import { callStructured, type AiContext } from './claude'
 import { DRUM_SOUNDS, INSTRUMENTS, STEPS_PER_BAR, midiToPitch, normalizeSong, type Song, type Track } from './song'
 import { instrumentGroups } from './instruments'
+import { NOTE_SCHEMA } from './noteSchema'
 import type { ComposeRequest, ComposeResult } from './ipc'
 
+export { NOTE_SCHEMA }
 export const DEFAULT_MODEL = 'claude-opus-5-6'
 
 // JSON schema for structured output. Numeric ranges live in descriptions
 // because they're enforced afterwards by normalizeSong().
-export const NOTE_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['pitch', 'start', 'length', 'velocity'],
-  properties: {
-    pitch: {
-      type: 'string',
-      description: `Pitch like "C4", "F#2", "Bb3". On drum kit tracks use one of: ${DRUM_SOUNDS.join(', ')}.`
-    },
-    start: { type: 'integer', description: '16th-note step from the start of the loop or section (0-based).' },
-    length: { type: 'integer', description: 'Duration in 16th-note steps (>= 1).' },
-    velocity: { type: 'number', description: 'Loudness 0.05 to 1.' }
-  }
-} as const
-
 export const SONG_RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -118,17 +105,17 @@ export function restoreLocked(song: Song, previous: Song, lockedIds: string[]): 
   return { ...song, tracks }
 }
 
-/** Parse Claude's text output into a validated song, keeping ids and mute state of tracks that survive. */
+/** Parse the AI's text output into a validated song, keeping ids and mute state of tracks that survive. */
 export function parseComposeOutput(text: string, previous: Song, lockedIds: string[] = []): ComposeResult {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { ok: false, error: 'Claude returned something that is not valid JSON. Try again.' }
+    return { ok: false, error: "The answer came back in a form Riff can't read. Try again." }
   }
   const obj = parsed as { message?: unknown; song?: unknown }
   if (!obj || typeof obj !== 'object' || !obj.song) {
-    return { ok: false, error: 'Claude did not return a song. Try again.' }
+    return { ok: false, error: 'No song came back. Try again.' }
   }
   const song = normalizeSong(obj.song)
   const byName = new Map(previous.tracks.map((t) => [t.name.toLowerCase(), t]))

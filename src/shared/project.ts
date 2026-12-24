@@ -5,7 +5,7 @@
 // in the loop shape from song.ts, so everything that edits a loop (piano roll,
 // keyboard, composer) edits a section.
 
-import { NO_AI, normalizeCredits, normalizeSource, type AiCredits, type AiSource } from './backing'
+import { addCredits, writers, NO_AI, normalizeCredits, normalizeSource, type AiCredits, type AiSource } from './backing'
 import { DEFAULT_MASTER, normalizeMaster, type MasterSettings } from './master'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { normalizeIdea, type SongIdea } from './planner'
@@ -421,7 +421,7 @@ export function adoptRewrite(p: Project, written: Project, given: Project = p): 
   const sung = p.lanes.some((l) => l.clips.length)
   return {
     ...placed, parts, title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
-    ...(written.ai?.notes ? { ai: { ...p.ai, notes: true } } : {})
+    ...(written.ai?.notes ? { ai: addCredits(p.ai, 'notes', writers(written.ai)) } : {})
   }
 }
 
