@@ -8,6 +8,7 @@ import { aiAuth, publicSettings, updateSettings } from './settings'
 import './backing'
 import './chatgpt'
 import './mcp'
+import './youtube'
 
 // ---------------------------------------------------------------------------
 // Window
