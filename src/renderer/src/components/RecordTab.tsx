@@ -45,7 +45,8 @@ export function RecordTab(props: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const barW = useBarWidth(scroller, project, player, zoom)
   const { region, cursor, slot, total } = player
-  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal')
+  // Doubles and harmonies are made from a lead, never sung into.
+  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal' && !l.follows)
   // Record onto the selected vocal track, or the last one that holds your own singing.
   const target = vocalLanes.find((l) => l.id === selected) ?? vocalLanes.filter((l) => !l.takes.some((t) => t.kind !== 'recorded')).at(-1)
   const range: [number, number] = region ?? [cursor, total]

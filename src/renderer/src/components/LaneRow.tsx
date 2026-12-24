@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { deleteTake, hearTake, layout, placesOf, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
 import { STEPS_PER_BAR, VOICES } from '@shared/song'
+import { canLead } from '@shared/voiceLanes'
 import type { Player } from '../hooks/usePlayer'
 import type { Edit } from '../hooks/useProject'
 import type { Takes } from '../hooks/useTakes'
@@ -8,7 +9,9 @@ import { voiceName, type Vocals } from '../hooks/useVocals'
 import { INK } from '../lib/colors'
 import { CloseIcon } from './Icons'
 import { drawWave, snapFor, TimelineCanvas, useSweep } from './Timeline'
-import { TuneControls } from './TuneControls'
+import { TuneControls, VoiceControls } from './TuneControls'
+
+const PitchEditor = lazy(() => import('./PitchEditor').then((m) => ({ default: m.PitchEditor })))
 
 interface Props {
   project: Project
@@ -36,6 +39,7 @@ const scaleOf = (peaks: Float32Array | undefined) => {
 /** One strip of audio across the song: what you hear on top, every take underneath. */
 export function LaneRow({ project, lane, player, barW, takes, vocals, edit, selected, onSelect }: Props) {
   const [pickedTake, setPickedTake] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const ink = lane.kind === 'vocal' ? VOICE_INK : MUSIC_INK
   const stepSec = stepSeconds(project.bpm)
   const px = barW / STEPS_PER_BAR
@@ -61,7 +65,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
     }
   }, [project, lane.clips, px, stepSec, takes.peaks, ink])
 
-  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? 'Generated voice' : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
+  const badge = lane.takes.length === 0 ? 'Nothing recorded yet' : lane.follows ? 'Made from your voice' : lane.kind === 'music' ? 'Audio' : lane.takes[0].kind === 'generated' ? 'Generated voice' : lane.takes.length === 1 ? '1 take' : `${lane.takes.length} takes`
 
   return (
     <div className={`track lane${selected ? ' selected' : ''}${lane.muted ? ' muted' : ''}`}>
@@ -80,8 +84,9 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
       <TimelineCanvas width={width} height={58} draw={draw} onClick={onSelect} />
       {selected && lane.takes.length > 0 && (
         <>
-          {lane.takes.length > 1 && <p className="takes-help">Drag across a take to use that part of it. Riff blends the joins.</p>}
-          {[...lane.takes].reverse().map((t) => (
+          {lane.follows && <p className="takes-help">Made from your own singing, not by AI. It follows the lead: change its takes or tuning and this changes too.</p>}
+          {!lane.follows && lane.takes.length > 1 && <p className="takes-help">Drag across a take to use that part of it. Riff blends the joins.</p>}
+          {!lane.follows && [...lane.takes].reverse().map((t) => (
             <TakeRow
               key={t.id}
               take={t}
@@ -98,7 +103,11 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
               onDelete={() => mapLane((l) => deleteTake(l, t.id))}
             />
           ))}
-          {take?.kind === 'recorded' && <TuneControls project={project} take={take} busy={vocals.work.take === take.id} onTune={(tune) => vocals.retune(take.id, { tune })} />}
+          {take?.kind === 'recorded' && <TuneControls project={project} take={take} onTune={(tune, settled) => vocals.retune(take.id, { tune }, settled)} onEditNotes={() => setEditing(true)} />}
+          {canLead(lane) && <VoiceControls project={project} lane={lane} edit={edit} />}
+          {editing && take?.kind === 'recorded' && (
+            <Suspense fallback={null}><PitchEditor project={project} lane={lane} take={take} player={player} vocals={vocals} onClose={() => setEditing(false)} /></Suspense>
+          )}
           {take?.kind === 'generated' && (
             <div className="vocal-settings">
               <span>Voice</span>
