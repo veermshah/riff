@@ -133,13 +133,13 @@ function ReviewView({ review, of }: { review: Review; of: Project }) {
 /** Go and listen, or have it fixed. */
 function Actions({ at, fix, of }: { at?: number; fix?: Reading['fix']; of: Project }) {
   const { project, latest, edit, history, player, composer, settings, withAi, flash } = useStudio()
-  /** The song as this fix left it, to offer undo for as long as nothing else has changed. */
-  const [after, setAfter] = useState<Project | 'asked' | 'written' | null>(null)
-  const pending = useRef(false)
+  /** What became of the fix: asked of the composer, written by it, or the song just before and after it. */
+  const [state, setState] = useState<'asked' | 'written' | { before: Project; after: Project } | null>(null)
+  const before = useRef<Project | null>(null)
   useEffect(() => {
-    if (!pending.current) return
-    pending.current = false
-    setAfter(project)
+    if (!before.current || before.current === project) return
+    setState({ before: before.current, after: project })
+    before.current = null
   }, [project])
   if (at === undefined && !fix) return null
 
@@ -157,28 +157,30 @@ function Actions({ at, fix, of }: { at?: number; fix?: Reading['fix']; of: Proje
   const go = (f: Fix) => {
     if (job) {
       return withAi(() => {
-        setAfter('asked')
+        setState('asked')
         flash('It goes into the song as soon as it is written. Undo takes it back.')
-        void composer.send(job.prompt, job.section ? { section: job.section } : {}).then((ok) => setAfter(ok ? 'written' : null))
+        void composer.send(job.prompt, job.section ? { section: job.section } : {}).then((ok) => setState(ok ? 'written' : null))
       })
     }
     // Checked once more against the song as it is this very moment.
     if (applyFix(latest.current, f) === latest.current) return flash('That can’t be done to the song as it is now.')
-    pending.current = true
+    before.current = project
     edit((p) => applyFix(p, f, settings.ai ? AI_NAMES[settings.ai] : undefined))
   }
 
+  // Undone, by whichever button, means it can be done again.
+  const done = state && !(typeof state === 'object' && state.before === project)
   return (
     <div className="fb-actions">
       {at !== undefined && <button onClick={listen} title="Play from the bar before"><PlayIcon /> {placeName(of, at).replace(/, bar \d+/, '')}</button>}
-      {fix && (after ? (
+      {fix && done ? (
         <span className="fb-done" role="status">
-          {after === 'asked' ? 'Writing it…' : after === 'written' ? 'Written' : 'Done'}
-          {after === project && history.canUndo && <button className="link" onClick={() => { history.undo(); setAfter(null) }}>Undo</button>}
+          {state === 'asked' ? 'Writing it…' : state === 'written' ? 'Written' : 'Done'}
+          {typeof state === 'object' && state?.after === project && history.canUndo && <button className="link" onClick={history.undo}>Undo</button>}
         </span>
       ) : usable && (
         <button className="fb-fix" disabled={!!job && composer.busy} onClick={() => go(usable)}>{fixLabel(usable, project)}</button>
-      ))}
+      )}
     </div>
   )
 }

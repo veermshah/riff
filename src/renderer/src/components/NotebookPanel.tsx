@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { type IdeaNote } from '@shared/notes'
 import { useStudio } from '../hooks/studio'
 import { store } from '../lib/api'
@@ -38,6 +38,8 @@ export function NotebookPanel() {
   }, [project.id])
 
   const count = notes?.length ?? 0
+  // Notes deleted since they were picked no longer count.
+  const live = useMemo(() => (notes ? picked.filter((id) => notes.some((n) => n.id === id)) : picked), [notes, picked])
   const { idea } = project
   return (
     <div className={`notebook${open ? ' open' : ''}`}>
@@ -55,8 +57,8 @@ export function NotebookPanel() {
       </header>
       {open && (
         <div className="nb-pages">
-          <NoteList notes={notes} picked={picked} onPick={pick} />
-          <PlanSheet notes={notes ?? []} picked={picked} onPick={pick} />
+          <NoteList notes={notes} picked={live} onPick={pick} />
+          <PlanSheet notes={notes ?? []} picked={live} onPick={pick} />
         </div>
       )}
     </div>

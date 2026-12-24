@@ -90,6 +90,12 @@ describe('using a plan', () => {
     const words = lyricsBySlot(p)
     expect(p.slots.map((s) => words.get(s.id)?.[0])).toEqual([undefined, 'Your jacket still hangs by the door', 'I just sang over it', undefined, 'I just sang over it'])
   })
+  it('follows a changed plan until somebody writes on the lyric sheet', () => {
+    const p = applyIdea(emptyProject(), idea)
+    const other = { ...idea, sections: idea.sections!.slice(0, 3) }
+    expect(applyIdea(p, other).lyrics).toBe(seedLyrics(other))
+    expect(applyIdea({ ...p, lyrics: `${p.lyrics}\nmore` }, other).lyrics).toBe(`${p.lyrics}\nmore`)
+  })
   it('never passes off a suggested hook as their words', () => {
     expect(seedLyrics({ ...idea, hookMine: undefined })).not.toContain('sang')
   })

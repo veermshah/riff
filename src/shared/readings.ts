@@ -26,6 +26,7 @@ const VOICE_HIGH = 6
 
 const clock = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`
 const db = (v: number) => `${Math.abs(v) < 10 ? Math.round(Math.abs(v) * 10) / 10 : Math.round(Math.abs(v))} dB`
+const cents = (v: number) => (Math.round(v) === 1 ? '1 cent' : `${Math.round(v)} cents`)
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x.at(-1)}`)
 
@@ -59,8 +60,8 @@ function singing(f: Facts, p: Project, add: Add) {
     const { off, lean, inTune, spots, raw } = s.pitch
     const leans = Math.abs(lean) >= 12 ? `, mostly ${lean < 0 ? 'flat' : 'sharp'}` : ''
     const before = raw !== undefined && raw - off >= 4 ? ` Before tuning it was ${Math.round(raw)}.` : ''
-    if (off <= 12 && inTune >= 0.85) add('voice', 'good', say(`your singing is in tune: ${pct(inTune)} of it is within a quarter of a semitone, and a typical note is ${Math.round(off)} cents off.${before}`))
-    else add('voice', off > 18 || inTune < 0.7 ? 'fix' : 'note', say(`a typical note is ${Math.round(off)} cents off${leans}, and ${pct(inTune)} of the singing is within a quarter of a semitone. (100 cents is one key on a piano.)${before}`), off > 18 || inTune < 0.7 ? { fix: { do: 'tune', lane: s.lane, preset: next } } : {})
+    if (off <= 12 && inTune >= 0.85) add('voice', 'good', say(`your singing is in tune: ${pct(inTune)} of it is within a quarter of a semitone, and a typical note is ${cents(off)} off.${before}`))
+    else add('voice', off > 18 || inTune < 0.7 ? 'fix' : 'note', say(`a typical note is ${cents(off)} off${leans}, and ${pct(inTune)} of the singing is within a quarter of a semitone. (100 cents is one key on a piano.)${before}`), off > 18 || inTune < 0.7 ? { fix: { do: 'tune', lane: s.lane, preset: next } } : {})
     for (const x of spots.slice(0, 4)) {
       add('voice', 'fix', `${say(`${Math.abs(x.cents)} cents ${x.cents < 0 ? 'flat' : 'sharp'} at ${placeName(p, x.from)}`)}${x.line ? `, on “${x.line}”` : ''}.`, { at: x.from, fix: { do: 'tune', lane: s.lane, preset: next } })
     }

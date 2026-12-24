@@ -233,7 +233,9 @@ export function applyIdea(p: Project, idea: SongIdea): Project {
     })
     next = relayout(next, { sections: [...byName.values()], slots })
   }
-  if (!next.lyrics.trim()) next.lyrics = seedLyrics(idea)
+  // A lyric sheet nobody has written on yet follows the new plan.
+  const untouched = !!p.idea && p.lyrics.trim() === seedLyrics(p.idea)
+  if (!next.lyrics.trim() || untouched) next.lyrics = seedLyrics(idea)
   return next
 }
 

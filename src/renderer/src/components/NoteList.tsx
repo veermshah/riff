@@ -68,7 +68,6 @@ export function NoteList({ notes, picked, onPick }: Props) {
   const [taping, setTaping] = useState(false)
   const [over, setOver] = useState(false)
   const chooser = useRef<HTMLInputElement>(null)
-  const depth = useRef(0)
 
   const found = useMemo(() => searchNotes(notes ?? [], query), [notes, query])
   const pasted = useMemo(() => (text.length > 300 ? splitNotes(text.replace(/\r\n?/g, '\n')) : null), [text])
@@ -100,6 +99,28 @@ export function NoteList({ notes, picked, onPick }: Props) {
     setReading(false)
   }
 
+  // Files can be dropped anywhere on the page while the notebook is open. Missing it would make a browser leave Riff.
+  const latest = useRef(bring)
+  latest.current = bring
+  useEffect(() => {
+    let depth = 0
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const on: [keyof WindowEventMap, (e: DragEvent) => void][] = [
+      ['dragenter', (e) => { if (files(e) && !depth++) setOver(true) }],
+      ['dragleave', (e) => { if (files(e) && --depth <= 0) { depth = 0; setOver(false) } }],
+      ['dragover', (e) => { if (files(e)) e.preventDefault() }],
+      ['drop', (e) => {
+        if (!files(e)) return
+        e.preventDefault()
+        depth = 0
+        setOver(false)
+        void latest.current([...e.dataTransfer!.files])
+      }]
+    ]
+    for (const [name, fn] of on) window.addEventListener(name, fn as EventListener)
+    return () => { for (const [name, fn] of on) window.removeEventListener(name, fn as EventListener) }
+  }, [])
+
   /** Put a file that was split back together, or take it out again. */
   const redo = async (a: Arrival, whole: boolean) => {
     const gone = a.notes.map((n) => n.id)
@@ -113,20 +134,7 @@ export function NoteList({ notes, picked, onPick }: Props) {
   const toggle = (id: string) => onPick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])
 
   return (
-    <section
-      className={`nb-notes${over ? ' over' : ''}`}
-      aria-label="Your notes"
-      onDragEnter={(e) => { if (e.dataTransfer.types.includes('Files')) { depth.current++; setOver(true) } }}
-      onDragLeave={() => { if (--depth.current <= 0) { depth.current = 0; setOver(false) } }}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
-        e.preventDefault()
-        depth.current = 0
-        setOver(false)
-        void bring([...e.dataTransfer.files])
-      }}
-    >
+    <section className={`nb-notes${over ? ' over' : ''}`} aria-label="Your notes">
       <form className="nb-new" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void add([text.trim()]) }}>
         <textarea
           className="nb-ruled"
@@ -184,6 +192,11 @@ export function NoteList({ notes, picked, onPick }: Props) {
           <NoteRow key={n.id} note={n} picked={picked.includes(n.id)} open={open === n.id} onToggle={() => toggle(n.id)} onOpen={(v) => setOpen(v ? n.id : null)} />
         ))}
       </ul>
+      {picked.length > 0 && (
+        <div className="nb-jump">
+          <button className="primary" onClick={(e) => e.currentTarget.closest('.nb-pages')?.querySelector('.nb-plan')?.scrollIntoView({ behavior: 'smooth' })}>{picked.length} picked, go to the plan</button>
+        </div>
+      )}
       {notes?.length === 0 && !taping && (
         <div className="nb-none">
           <p>Nothing in here yet. Write something above, or drop files anywhere on this page: text, Markdown, Word documents, voice memos.</p>

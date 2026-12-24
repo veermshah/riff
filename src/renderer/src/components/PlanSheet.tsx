@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { newNote, noteTitle, quoteFrom, wordCount, type IdeaNote } from '@shared/notes'
 import { applyIdea, canLayOut, planSeconds, type IdeaOption, type PlanAnswer, type PlanDraft } from '@shared/planSong'
 import type { IdeaSection, SongIdea } from '@shared/planner'
-import { kindOf, nextName, type Project } from '@shared/project'
+import { kindOf, layout, nextName, type Project } from '@shared/project'
 import { describeSong } from '@shared/songwriter'
 import { progressText, useAiProgress } from '../hooks/useComposer'
 import { useSongJob } from '../hooks/useSongJob'
@@ -34,7 +34,8 @@ const sheetOf = (idea: SongIdea): Sheet => ({
 
 const byHand = (p: Project, notes: string[]): Sheet => ({
   ...EMPTY, title: p.title === 'Untitled' ? '' : p.title, hook: '', notes,
-  sections: [part('Intro', 4), part('Verse 1'), part('Chorus'), part('Verse 2'), part('Chorus'), part('Bridge'), part('Chorus')]
+  // A song that has its parts already is planned around those.
+  sections: !canLayOut(p) && p.slots.length > 1 ? layout(p).map(({ section }) => part(section.name, section.bars)) : [part('Intro', 4), part('Verse 1'), part('Chorus'), part('Verse 2'), part('Chorus'), part('Bridge'), part('Chorus')]
 })
 
 interface Props {
