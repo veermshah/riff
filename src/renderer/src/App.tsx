@@ -4,7 +4,7 @@ import { AI_NAMES } from '@shared/chatgpt'
 import { audioIds, emptyProject, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { importMidiFile } from '@shared/midiImport'
-import type { FileKind, Settings } from '@shared/ipc'
+import type { FileKind, PickedFile, Settings } from '@shared/ipc'
 import { api } from './lib/api'
 import { audioSeconds, fromBuffer } from './lib/audio'
 import { isCancelled } from './lib/audioJobs'
@@ -13,6 +13,7 @@ import { demoProject } from './lib/demo'
 import { blankRecord, loadSong, saveSong, type SongRecord } from './lib/library'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { holdSong } from './lib/songLock'
+import { useAppShell } from './hooks/useAppShell'
 import { useSyncedSong } from './hooks/useAccount'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
 import { useBacking } from './hooks/useBacking'
@@ -36,6 +37,7 @@ import { isTextEntry, KeyboardPanel } from './components/KeyboardPanel'
 import { LibraryModal } from './components/LibraryModal'
 import { LyricsPanel } from './components/LyricsPanel'
 import { MixTab } from './components/MixTab'
+import { NewVersion } from './components/NewVersion'
 import { NotebookPanel, openNotebook } from './components/NotebookPanel'
 import { Popover } from './components/Popover'
 import { RecordTab } from './components/RecordTab'
@@ -232,12 +234,25 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
     return path && `Saved ${path}`
   })
 
-  const openFile = () => work('Opening…', async () => {
-    const file = await api.openFile(PROJECT_FILE)
+  const openPicked = (pick: () => Promise<PickedFile | null>) => work('Opening…', async () => {
+    const file = await pick()
     if (!file) return
     const opened = blankRecord(await unpackProject(file.bytes))
     await saveSong(opened)
     onOpen(opened)
+  })
+  const openFile = () => openPicked(() => api.openFile(PROJECT_FILE))
+
+  useAppShell({
+    free: !working && !recorder.busy,
+    onFile: (file) => openPicked(async () => file),
+    onError: flash,
+    onMenu: (pick) => {
+      if (recorder.busy) return
+      if (pick === 'undo') history.undo()
+      else if (pick === 'redo') history.redo()
+      else if (!empty) void saveFile()
+    }
   })
 
   const importMidi = () => work('Reading the notes…', async () => {
@@ -319,6 +334,7 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
         </Popover>
         <button className="icon" onClick={() => setSettingsOpen('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
+      <NewVersion />
 
       {elsewhere ? (
         <p className="alert">

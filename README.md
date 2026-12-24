@@ -4,34 +4,82 @@
 
 [Watch the film with sound](https://www.veermshah.com/projects/riff/#film) (0:38).
 
-A desktop studio for making music with Claude. Describe a vibe ("dusty lo-fi beat at 84 bpm with jazzy keys") and Claude writes a multi-track loop. Then keep talking to reshape it ("make the drums busier", "add a counter-melody"), or edit notes by hand in the piano roll.
+A free studio for making songs you sing yourself. Describe a vibe ("dusty lo-fi beat at 84 bpm with jazzy keys") and an AI writes a whole song: verses, choruses, drums, bass, chords. Then keep talking to reshape it, or change the notes by hand. Write the lyrics, record your voice, tune it, mix it, and pack it up for Spotify and YouTube.
 
-The first screen gives you four ways in: type a vibe (or tap a style) and hit **Create song**, **Play it yourself** on your keyboard, **Hear a demo** you can remix, or **Start blank**. Riff asks for your API key only the first time Claude is needed, then carries on with what you asked. Your song autosaves in the browser, and **Export** downloads it as audio (WAV), MIDI or a project file.
+You can start in other ways too: from your own notes, by playing chords on your laptop's keyboard and having a band built around them, from a demo you can remix, or from a blank page. Songs save themselves as you work.
 
-Or skip the typing: press **Keys** (or `` ` ``), play a few chords on your laptop's home row, and hit **Build the band around this**. Claude writes drums, bass and more to fit what you played, and never touches your part.
+**Try it in your browser: https://riff-studio-one.vercel.app**
 
-Built with Electron, React, TypeScript, Tone.js and the Anthropic SDK. Runs as a desktop app or in the browser: **https://riff-studio-one.vercel.app** (bring your own Anthropic API key).
+## Get the desktop app
 
-## Run it
+The [website](https://riff-studio-one.vercel.app) offers the right download at the bottom of its first page, once there is a release, and [all the files](https://github.com/veermshah/riff/releases/latest) are on GitHub. It is free, for macOS 13 or newer, Windows and Linux.
 
-```bash
-npm install
-npm run dev        # hot-reloading dev app
-npm run build && npm start   # production build
-npm run dev:web    # browser version
-npm test           # unit tests
-npm run typecheck
-```
+Riff isn't signed, because certificates cost money every year, so your computer warns you the first time you open it:
 
-Open **Settings** (the sliders button) and paste an Anthropic API key. On desktop it's stored encrypted with your OS keychain (`safeStorage`), and the `ANTHROPIC_API_KEY` environment variable also works. In the browser it's kept in that browser's localStorage and requests go straight to `api.anthropic.com`; the site has no server and never sees the key.
+- **Mac:** drag Riff into Applications and open it. Click **Done** on the warning, then open **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Windows:** in the blue box, click **More info**, then **Run anyway**.
+- **Linux:** `sudo apt install ./Riff-linux-x64.deb`, or allow the AppImage to run as a program and open it.
 
-## Write lyrics with Claude
+Each release has a `SHA256SUMS.txt`, so you can check that your download is the real file. The app looks once a day for a newer version and tells you; it never installs anything by itself. Double-clicking a `.riff` file opens it in Riff.
 
-Open the **Lyrics** tab, write a line or a verse, then choose **Finish this verse**, **Write a chorus**, **Next section** or **Complete the song** (or ask for something specific). Claude matches your voice, rhyme scheme and syllable counts. Its draft shows up next to yours with the new lines highlighted, and nothing changes until you click **Use these lyrics**.
+### What works where
 
-With **Keep my lines exactly** on (the default), your lines must come back word for word. The app checks this: it restores your exact spelling and warns you if any of your lines are missing. **Write a vocal melody** asks the composer for a `Vocal` track that sets your chorus to notes, one per syllable. Lyrics are saved with the project, and the composer reads them for mood.
+| | Website | Desktop app |
+|---|---|---|
+| Write, arrange, record, tune, mix, export, release kits | Yes | Yes |
+| Computer voices that sing your melody first | Yes | Yes |
+| AI writing with an Anthropic API key | Yes | Yes |
+| AI writing with your ChatGPT plan | | Yes |
+| Your Claude app or Codex writing into the open song | | Yes |
+| AI backing music (ACE-Step) | | Yes |
+| Uploading to YouTube | | Yes |
+| Where songs and recordings live | In that browser | In the app's own folder |
+
+Riff itself costs nothing and has no paid parts. An Anthropic API key is billed by Anthropic for what you use, and ChatGPT follows the limits of your own plan. Everything except AI writing and AI feedback works without either.
+
+## Write
+
+**The AI.** Riff can write with the ChatGPT plan you already have: choose **Continue with ChatGPT** in the desktop app. Anthropic doesn't let other apps offer a Claude login, so Riff has a connector instead: turn it on in Settings, and your own Claude app, Claude Code or Codex can write into the open song. You can undo everything it does, and it can't change parts you played. An Anthropic API key works everywhere, including the website.
+
+**Notebook.** Keep thoughts, lines and voice memos, or import text, Markdown and Word files. Pick some notes and Riff plans a song from them, with your own words marked as yours. Hum an idea and it becomes a melody in your song's key.
+
+**Lyrics.** Write a line or a verse and ask for the rest. Riff knows how many lines and syllables each section has room for, so the words fit the music. With **Keep my lines exactly** on (the default) it checks that your lines come back word for word. Nothing changes until you accept the draft.
+
+## Sing
+
+**Recording.** Record the whole song or punch in on one part, loop to stack takes, and join the best bits of each. **Audio setup** picks your microphone and measures its delay once, so takes land on the beat. Riff always keeps the clean original, and saves it while you sing.
+
+**The words, in time.** While you practise or record, each word lights up when you should sing it, and a strip shows how long and how high.
+
+**A voice to learn from.** Riff can sing your lyrics on your melody so you can learn the tune first. Pick Aria, Leo or Robo. The voices are a one-time 93 MB download that runs on your own computer, with no account. They are credited as AI vocals (Kokoro).
+
+**Autotune.** Riff tunes your singing note by note and keeps your vibrato and slides. Choose Natural, Pop, Tight or Hard tune, and pull to your melody, the song's key or notes you pick. Open any take on a piano grid to move, split or join single notes, and compare it with the original at the same loudness. You can hear yourself tuned while you record; the recording itself stays clean. Add up to four doubles and harmonies made from your own voice, not by AI.
+
+## Backing music by AI
+
+In the desktop app, an AI band can play your song in any style you describe, so you can sing over it. The music is made by [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5), a free model that runs on your own computer, and Riff walks you through setting it up. It wants a graphics card with at least 4 GB of memory, or a Mac with an Apple chip, and more than 10 GB of disk. Riff lines the music up with your beat, keeps several versions, and can make one section again.
+
+If your computer can't run it, there is a small free online demo run by a volunteer, or you can import any track. Riff notes which parts AI made, because stores ask.
+
+## Mix and export
+
+The **Mix** tab gives every track a fader, pan, meter, tone, compression, reverb and echo. Voices get presets, a noise gate and a de-esser. Riff masters your song to −14 LUFS with peaks under −1 dBTP, the level Spotify plays at, and lets you hear it first. Compare it, equally loud, with any song you like. Export WAV, FLAC, MP3, stems or MIDI, or start a song from a MIDI file.
+
+**Feedback** measures pitch, timing, voice level, loudness and song shape, and an AI turns that into a short list of what to fix, many with one click. It reads measurements and does not hear the song.
+
+## Release
+
+The **Release** tab takes a finished song to Spotify, YouTube and SoundCloud without paying. It collects the details stores ask for, checks the song against your distributor's rules, and makes a cover. Spotify only takes music through distributors, so for RouteNote Free or SoundOn Lite Riff packs the sound, the cover and a details sheet with every answer ready to copy, and you upload it on their site. The desktop app can put a cover video on your YouTube channel as private, using a free Google client you set up once. Legal names stay on your computer, and only go into the sheet you save.
+
+## An account, if you want one
+
+Riff works without an account. A free one keeps your songs, lyrics, release details and notebook the same on all your computers, and if you change a song in two places it keeps both versions. Recordings, covers, legal names, keys and sign-ins stay on the computer they were made on. You can download everything, or delete the account, at any time.
+
+To move a song with its recordings, use **Export > Save project file**.
 
 ## Play with your keyboard
+
+Press **Keys** (or `` ` ``), play a few chords on the home row, and hit **Build the band around this**. The AI writes drums, bass and more to fit what you played, and never touches your part.
 
 | Keys | Chord mode (default) | Note mode |
 |---|---|---|
@@ -39,41 +87,56 @@ With **Keep my lines exactly** on (the default), your lines must come back word 
 | `W E T Y U O P` | | Black keys |
 | `Z` / `X` | Octave down / up | Octave down / up |
 
-`C` switches chord/note mode, `R` records (starts the loop if stopped), and notes snap to the 16th grid. On a drum track the home row plays kick, snare, clap, hat, open hat, tom and rim. Anything you record is **locked** (the padlock turns yellow): Claude has to return it unchanged on every edit, and the app enforces that after each reply. You can lock or unlock any track by hand.
+`C` switches chord/note mode, `R` records (starts the loop if stopped), and notes snap to the 16th grid. On a drum track the home row plays kick, snare, clap, hat, open hat, tom and rim. Anything you record is **locked** (the padlock turns yellow): the AI has to return it unchanged on every edit, and the app enforces that after each reply. You can lock or unlock any track by hand.
+
+Other shortcuts:
+
+- `Space`: play / stop
+- `R` on the Record tab: start / stop recording
+- `Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`: undo / redo
+- `Ctrl/⌘+O`, `Ctrl/⌘+S` in the desktop app: open a project file, save one
+- Piano roll: click to add a note (drag to set its length), click a note to delete it
+
+## Run it
+
+Needs [Node](https://nodejs.org) 22.12 or newer.
+
+```bash
+npm install
+npm run dev          # the desktop app, reloading as you change it
+npm run dev:web      # the website
+npm test             # unit tests
+npm run typecheck
+npm run pack         # a packed desktop app to try, in release/
+npm run dist         # installers for the system you are on, in release/
+```
+
+To release a version, set it in `package.json`, push a tag like `v0.1.0`, and `.github/workflows/release.yml` builds all three systems into a draft release for you to check and publish.
+
+After adding or updating a dependency, run `npm run notices`: it rewrites the list of licences that ships with the app, and stops at any it doesn't know.
 
 ## How it works
 
 ```
-renderer (React)                     main process
-───────────────                      ────────────
-chat prompt + current song  ──IPC──▶ composer.ts ──▶ Claude (structured JSON output)
-           ▲                                │
-           └──────── validated Song ◀───────┘  normalizeSong() clamps & cleans
-Tone.js engine plays the Song; piano roll edits it; undo/redo over every change
+page (React)                              main process, or the page itself on the web
+────────────                              ─────────────────────────────────────────
+what you ask + the song  ──▶ aiJobs ──▶ ChatGPT or Claude, answering in a fixed JSON form
+        ▲                                         │
+        └────── a song that is safe to use ◀──────┘  cleaned, clamped, your locked parts put back
+Tone.js plays the song; you edit it; every change can be undone
 ```
 
-- **Song model** (`src/shared/song.ts`): tracks of notes on a 16th-note grid. Drum notes use sound names (`kick`, `snare`, `hat`, `crash`, `ride`…).
-- **Instruments** (`src/shared/instruments.ts`): about 80 instruments in 12 families (drum kits, basses, pianos and keys, organs, mallets, guitars, strings, brass, woodwinds, voices, synths, world). The six original synths are still there under their old ids; the rest play recorded samples that load on first use. Pick one from the menu on each track, and press ▶ to hear it.
-- **Lyricist** (`src/shared/lyrics.ts`): returns lyrics line by line with a `mine` flag per line, then checks those flags against your original text.
-- **Composer** (`src/shared/composer.ts`): sends the current song plus recent chat to Claude with a JSON schema for the response, so edits build on what's there. The API key never reaches the renderer.
-- **Engine** (`src/renderer/src/lib/engine.ts`): synthesized and sampled voices per instrument (samples load lazily via `lib/samples.ts`), swing, mute/solo, live edits while playing.
-- **Web build** (`vite.web.config.ts`, `src/renderer/src/lib/api.ts`): the same renderer with a browser implementation of the desktop API. Deployed on Vercel as a static site (`vercel.json`).
-- **Export**: render a 4× looped WAV offline with the same synths (`renderSong` in `engine.ts`), export a 4× looped Standard MIDI File, or Save/Open `.riff.json` projects. The current song also autosaves to localStorage (`lib/autosave.ts`).
+- **The song** (`src/shared/project.ts`): sections, the order they play in, parts made of notes on a 16th-note grid, and lanes of recorded takes. Files from older versions still open.
+- **`src/shared/`** is plain TypeScript used by both sides and by the tests: writing (`songwriter.ts`, `lyrics.ts`, `planner.ts`), voice (`vocals/`: pitch tracking, tuning, the guide voices), sound (`dsp/`: compressor, limiter, reverb, loudness) and release (`kit.ts`, `readiness.ts`).
+- **The page** (`src/renderer/`): playback and export share one mixer (`lib/board.ts`), so what you export is what you heard. Heavy work runs in workers. Recordings are kept in IndexedDB as 32-bit audio.
+- **The desktop app** (`src/main/`) holds everything the page isn't trusted with: keys and sign-ins (encrypted with the system's keychain when there is one), ACE-Step, YouTube, the connector and the account.
+- **The website** is the same page with no server of its own (`vite.web.config.ts`, `vercel.json`). An API key stays in your browser and goes straight to `api.anthropic.com`. Accounts are stored in a Postgres database where each person can only reach their own rows (`db/`).
+- **Packaging** (`electron-builder.yml`): everything is bundled, so the app ships no `node_modules`; `scripts/check-package.mjs` looks inside every package. The icon is drawn by `scripts/icons.mjs`.
 
-Press **Hear a demo** on the start screen (it loads `examples/late-night-tape.riff.json`) to try Riff without an API key.
+On the desktop, the `ANTHROPIC_API_KEY` environment variable works as well as a key saved in Settings.
 
-## Sound credits
+## Licences and credits
 
-The sampled instruments are the FluidR3 General MIDI SoundFont by Frank Wen (MIT), as rendered by [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts) (CC BY 3.0). The drum kits are samples from [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi) (CC0). Both allow commercial use and redistribution with credit; details are in `src/renderer/public/samples/CREDITS.md`. To add instruments, edit the catalog and run `node scripts/fetch-samples.mjs` (needs ffmpeg).
+Riff is under the [MIT licence](LICENSE). It includes other people's work, all listed with its licences in [third-party-notices.txt](src/renderer/public/third-party-notices.txt). Riff claims nothing in the songs you make.
 
-## Shortcuts
-
-- `Space`: play / stop
-- `Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`: undo / redo
-- Piano roll: click to add a note (drag to set its length), click a note to delete it
-
-## Ideas for next steps
-
-- Song sections (intro / verse / drop) and an arrangement timeline
-- Per-track "regenerate just this part" and variations
-- MIDI input / output to drive hardware and DAWs
+The sampled instruments are the FluidR3 General MIDI SoundFont by Frank Wen (MIT), as rendered by [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts) (CC BY 3.0). The drum kits are samples from [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi) (CC0). Both allow commercial use and redistribution with credit; details are in `src/renderer/public/samples/CREDITS.md`. To add instruments, edit `src/shared/instruments.ts` and run `node scripts/fetch-samples.mjs` (needs ffmpeg).

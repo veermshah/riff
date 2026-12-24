@@ -4,7 +4,11 @@ import { basename, join } from 'node:path'
 import { AiRunner } from '@shared/aiJobs'
 import { safeName } from '@shared/files'
 import type { AiJob, AiJobs, FileKind, PickedFile, SettingsPatch } from '@shared/ipc'
+import { setMenu } from './menu'
+import { watchForNewVersion } from './newVersion'
+import { isOnlyCopy, onShowWindow } from './openFiles'
 import { aiAuth, publicSettings, updateSettings } from './settings'
+import { lastWindow, rememberWindow } from './windowState'
 import './account'
 import './backing'
 import './chatgpt'
@@ -16,22 +20,32 @@ import './youtube'
 // ---------------------------------------------------------------------------
 
 function createWindow() {
+  const { maximized, ...bounds } = lastWindow()
   const win = new BrowserWindow({
     width: 1400,
     height: 880,
+    ...bounds,
     minWidth: 1000,
     minHeight: 640,
     backgroundColor: '#f3efe6',
     title: 'Riff',
+    // Alt shows it. macOS keeps the menu at the top of the screen anyway.
+    autoHideMenuBar: true,
+    // Windows and macOS take the icon from the app itself.
+    ...(process.platform === 'linux' && { icon: join(__dirname, '../renderer/icon.png') }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      spellcheck: process.platform === 'darwin',
       // Playback and recording must not slow down when another window is in front.
       backgroundThrottling: false
     }
   })
+
+  if (maximized) win.maximize()
+  rememberWindow(win)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url)
@@ -53,6 +67,14 @@ function createWindow() {
   } else {
     win.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+function showWindow() {
+  const [win] = BrowserWindow.getAllWindows()
+  if (!win) return createWindow()
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
 }
 
 const windowOf = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(e.sender)!
@@ -104,9 +126,17 @@ function setPermissions() {
   })
 }
 
-app.whenReady().then(() => {
+// Ties the window to its taskbar icon on Windows.
+app.setAppUserModelId('com.veermshah.riff')
+onShowWindow(showWindow)
+
+if (isOnlyCopy()) void app.whenReady().then(() => {
   setPermissions()
+  // Except on macOS, the spelling checker fetches its dictionary from Google. Riff contacts nobody unasked.
+  if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([])
+  setMenu()
   createWindow()
+  watchForNewVersion()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

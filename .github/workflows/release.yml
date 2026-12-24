@@ -1,0 +1,111 @@
+# Builds the desktop app on all three systems when a version tag is pushed, and
+# puts the files in a DRAFT release: nobody sees it until the owner opens it on
+# GitHub, reads it through and presses Publish.
+#
+#   npm version minor && git push --follow-tags
+#
+# "Run workflow" on the Actions page builds everything without a release, to try
+# the files first. Nothing here needs a secret: the apps aren't signed.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            system: mac
+          - os: windows-latest
+            system: win
+          - os: ubuntu-latest
+            system: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: nothing another workflow wrote should end up in a release.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: The tag must be the version in package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --${{ matrix.system }} --publish never
+      - run: node scripts/check-package.mjs
+      # The seal has to be whole, or Apple silicon says the app is damaged. The
+      # microphone needs its entitlement and its reason.
+      - name: Check the Mac apps
+        if: matrix.system == 'mac'
+        run: |
+          for app in release/mac*/Riff.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --entitlements entitlements.plist --xml "$app"
+            grep com.apple.security.device.audio-input entitlements.plist
+            plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: riff-${{ matrix.system }}
+          path: |
+            release/Riff-*.dmg
+            release/Riff-*.zip
+            release/Riff-*.exe
+            release/Riff-*.AppImage
+            release/Riff-*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that may write, and it runs none of the project's code.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          pattern: riff-*
+          merge-multiple: true
+      - name: Every file the website links to must be there
+        working-directory: files
+        run: ls Riff-mac-arm64.dmg Riff-mac-x64.dmg Riff-windows-x64.exe Riff-windows-arm64.exe Riff-linux-x64.AppImage Riff-linux-x64.deb
+      - working-directory: files
+        run: sha256sum Riff-* | tee SHA256SUMS.txt
+      - name: Make the draft release
+        working-directory: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > ../notes.md <<'NOTES'
+          Riff isn't signed, because certificates cost money, so your computer warns you the first time you open it.
+
+          **Mac:** drag Riff into Applications and open it. Click Done on the warning, then go to System Settings > Privacy & Security and click Open Anyway.
+          **Windows:** click More info, then Run anyway.
+          **Linux:** `sudo apt install ./Riff-linux-x64.deb`, or make the AppImage executable and open it.
+
+          `SHA256SUMS.txt` has the checksum of every file.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" Riff-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Riff $GITHUB_REF_NAME" --notes-file ../notes.md --generate-notes

@@ -1,0 +1,37 @@
+/* The desktop app: its line on the start screen, the download window, and news of a new version. */
+.get-app { display: flex; align-items: center; gap: 16px; margin-top: 14px; padding-top: 20px; border-top: 2px dashed var(--hair); }
+.get-app.asking .get-app-go, .get-app.asking .get-app-words { visibility: hidden; }
+.get-app img { flex-shrink: 0; }
+.get-app-words { flex: 1; min-width: 0; }
+.get-app h2 { margin: 0 0 3px; font-size: 20px; line-height: 1.15; color: var(--purple); }
+.get-app p { margin: 0; }
+.get-app-go { display: flex; flex-direction: column; align-items: center; gap: 9px; flex-shrink: 0; }
+.get-app-go button.link { padding: 0; font-weight: 400; font-size: 13px; }
+a.get {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 20px 5px;
+  border: 1.5px solid var(--ink); border-radius: 7px; color: var(--overprint); font: 18px/1.2 var(--display); text-decoration: none;
+  background: linear-gradient(var(--pink), var(--pink)) 3px 3px / 100% 100% no-repeat border-box;
+}
+a.get:hover { background-position: 0 0; }
+a.get:active { transform: translateY(1px); }
+
+.downloads { user-select: text; }
+.downloads a { color: var(--purple); text-underline-offset: 3px; }
+.downloads ul:not(.files), .downloads ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.downloads li::marker { color: var(--pink); font-weight: 700; }
+.downloads .files { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+.downloads .files li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 0 5px; border-bottom: 1px dashed var(--hair); }
+.downloads .files li.on a { font-weight: 700; }
+.downloads .files span { font-size: 13px; color: var(--soft); }
+.downloads code { overflow-wrap: anywhere; font-weight: 700; }
+.downloads .downloads-foot { font-size: 13px; }
+
+.new-version { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 18px; padding: 9px 20px 6px; border-bottom: 2px dashed var(--hair); }
+.new-version button.link { padding: 0; }
+
+@media (max-width: 760px) {
+  .get-app { flex-wrap: wrap; }
+  .get-app img { width: 48px; height: 48px; }
+  .get-app-go { flex: 1 1 100%; flex-direction: row; justify-content: flex-start; gap: 18px; }
+  .downloads .files { grid-template-columns: 1fr; }
+}
