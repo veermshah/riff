@@ -35,7 +35,7 @@ Each release has a `SHA256SUMS.txt`, so you can check that your download is the 
 | Uploading to YouTube | | Yes |
 | Where songs and recordings live | In that browser | In the app's own folder |
 
-Riff itself costs nothing and has no paid parts. An Anthropic API key is billed by Anthropic for what you use, and ChatGPT follows the limits of your own plan. Everything that isn't AI writing works without either.
+Riff itself costs nothing and has no paid parts. An Anthropic API key is billed by Anthropic for what you use, and ChatGPT follows the limits of your own plan. Everything except AI writing and AI feedback works without either.
 
 ## Write
 
@@ -137,6 +137,6 @@ On the desktop, the `ANTHROPIC_API_KEY` environment variable works as well as a 
 
 ## Licences and credits
 
-Riff is under the [MIT licence](LICENSE). It includes other people's work, all listed with its licences in [third-party-notices.txt](src/renderer/public/third-party-notices.txt). Songs you make are yours.
+Riff is under the [MIT licence](LICENSE). It includes other people's work, all listed with its licences in [third-party-notices.txt](src/renderer/public/third-party-notices.txt). Riff claims nothing in the songs you make.
 
 The sampled instruments are the FluidR3 General MIDI SoundFont by Frank Wen (MIT), as rendered by [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts) (CC BY 3.0). The drum kits are samples from [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi) (CC0). Both allow commercial use and redistribution with credit; details are in `src/renderer/public/samples/CREDITS.md`. To add instruments, edit `src/shared/instruments.ts` and run `node scripts/fetch-samples.mjs` (needs ffmpeg).
