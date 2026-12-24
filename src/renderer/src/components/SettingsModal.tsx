@@ -47,7 +47,7 @@ export function SettingsModal({ settings, setup, onChange, onReady, onClose }: P
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal wide setup" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal wide setup settings" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{setup ? 'Who should write for you?' : 'Settings'}</h2>
           <span className="spacer" />

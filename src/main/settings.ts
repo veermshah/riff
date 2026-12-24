@@ -55,8 +55,10 @@ export function publicSettings(): Settings {
   const hasKey = !!apiKey()
   const chatgpt = accounts()
   const ready: AiProvider[] = [...(chatgpt.account ? ['chatgpt' as const] : []), ...(hasKey ? ['anthropic' as const] : [])]
+  // When a ChatGPT sign-in ends by itself, don't quietly start spending on the key instead: let the musician choose.
+  const ai = ready.find((x) => x === s.ai) ?? (s.ai === 'chatgpt' ? null : ready[0] ?? null)
   return {
-    ai: ready.find((x) => x === s.ai) ?? ready[0] ?? null,
+    ai,
     models: { anthropic: s.model || DEFAULT_MODEL, chatgpt: s.chatgptModel || CHATGPT_MODEL },
     hasKey,
     chatgpt
@@ -66,7 +68,7 @@ export function publicSettings(): Settings {
 export function aiAuth(): AiAuth | null {
   const { ai, models } = publicSettings()
   if (ai === 'chatgpt') return { provider: ai, model: models[ai], token, onLimit: () => emit('ai:limit', null), base: at.api, fetch: at.fetch }
-  const key = apiKey()
+  const key = ai === 'anthropic' ? apiKey() : null
   return key ? { provider: 'anthropic', apiKey: key, model: models.anthropic } : null
 }
 

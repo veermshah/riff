@@ -35,17 +35,17 @@ const NOTES_LENGTH = 40_000
 async function readNotes(search: unknown): Promise<string> {
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const all = (await notebook.all())
-    .map((n) => ({ title: text(n?.title), body: text(n?.text) || text(n?.body), at: typeof n?.updatedAt === 'number' ? n.updatedAt : 0 }))
-    .filter((n) => n.title || n.body)
+    .map((n) => ({ body: text(n?.text), at: typeof n?.updatedAt === 'number' ? n.updatedAt : 0 }))
+    .filter((n) => n.body)
     .sort((a, b) => b.at - a.at)
   if (!all.length) return 'The notebook is empty. Ask the musician what the song should be about.'
   const wanted = text(search).toLowerCase()
-  const found = all.filter((n) => `${n.title}\n${n.body}`.toLowerCase().includes(wanted))
+  const found = all.filter((n) => n.body.toLowerCase().includes(wanted))
   if (!found.length) return `None of the ${all.length} notes contains that. Leave "search" out to see the most recent ones.`
   const out: string[] = []
   let size = 0
   for (const n of found) {
-    const entry = `## ${n.title || 'Untitled'} (${day(n.at)})\n${n.body.length > NOTE_LENGTH ? `${n.body.slice(0, NOTE_LENGTH)}… (cut short)` : n.body}`
+    const entry = `--- Note, ${day(n.at)} ---\n${n.body.length > NOTE_LENGTH ? `${n.body.slice(0, NOTE_LENGTH)}… (cut short)` : n.body}`
     size += entry.length
     if (size > NOTES_LENGTH) break
     out.push(entry)

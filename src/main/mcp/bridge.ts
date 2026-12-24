@@ -48,7 +48,12 @@ function connect(): Promise<Socket> {
     socket.on('error', () => socket.destroy())
     socket.on('close', gone)
     socket.on('data', lineReader((line) => {
-      const m = JSON.parse(line) as Json
+      let m: Json
+      try {
+        m = object(JSON.parse(line))
+      } catch {
+        return void socket.destroy()
+      }
       if (!open) {
         if (m.ok !== true) return void socket.destroy()
         open = true

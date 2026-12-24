@@ -38,6 +38,8 @@ handle('chatgpt:cancel', () => cancelSignIn())
 
 handle('chatgpt:signOut', async () => {
   const done = disconnect()
+  // Signing out on purpose leaves the key, if there is one, to write with.
+  if (publicSettings().hasKey) updateSettings({ ai: 'anthropic' })
   tellPage()
   return done
 })

@@ -11,7 +11,9 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => world.dir },
   net: { fetch: (...a: Parameters<typeof fetch>) => fetch(...a) },
   shell: { openExternal: async (url: string) => void world.browser(url) },
-  safeStorage: { isEncryptionAvailable: () => false }
+  safeStorage: { isEncryptionAvailable: () => false },
+  BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle: () => {} }
 }))
 
 type Session = typeof import('../src/main/chatgpt/session')
@@ -38,6 +40,7 @@ beforeEach(async () => {
   world.browser = follow
   pages = []
   vi.stubEnv('RIFF_DEV_OPENAI', mock.url)
+  vi.stubEnv('ANTHROPIC_API_KEY', '')
   await reopen()
 })
 afterEach(async () => {
@@ -210,6 +213,21 @@ describe('keeping the sign-in alive', () => {
     void session.disconnect()
     expect(await renewing).toMatchObject({ ok: false })
     expect(stored().active).toBeNull()
+  })
+
+  it('does not start spending on a key when the sign-in ends by itself', async () => {
+    const { aiAuth, publicSettings, updateSettings } = await import('../src/main/settings')
+    updateSettings({ apiKey: 'sk-ant-x' })
+    expect(aiAuth()).toMatchObject({ provider: 'anthropic', apiKey: 'sk-ant-x' })
+    await session.connect()
+    updateSettings({ ai: 'chatgpt', model: 'gpt-6-luna' })
+    expect(aiAuth()).toMatchObject({ provider: 'chatgpt', model: 'gpt-6-luna' })
+    mock.disconnect()
+    await session.token(stored().active!.access)
+    expect(publicSettings()).toMatchObject({ ai: null, hasKey: true })
+    expect(aiAuth()).toBeNull()
+    expect(updateSettings({ ai: 'anthropic' })).toMatchObject({ ai: 'anthropic', models: { chatgpt: 'gpt-6-luna' } })
+    expect(updateSettings({ apiKey: '' }).ai).toBeNull()
   })
 
   it('forgets a registration OpenAI no longer knows', async () => {

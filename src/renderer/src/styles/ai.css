@@ -27,5 +27,6 @@
 .arrange .ai-status a { color: inherit; }
 
 @media (max-width: 760px) {
+  .settings .modal-head { flex-wrap: nowrap; align-items: flex-start; }
   .ai-status { order: 3; padding: 0 14px; }
 }

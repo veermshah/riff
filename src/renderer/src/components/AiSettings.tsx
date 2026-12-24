@@ -192,7 +192,17 @@ function KeySettings({ settings, setup, onChange, onConnected }: Props) {
       {settings.hasKey && (
         <>
           <ModelChoice ai="anthropic" models={CLAUDE_MODELS} settings={settings} onChange={onChange} />
-          <div className="setup-row"><button onClick={async () => onChange(await api.updateSettings({ apiKey: '' }))}>Remove saved key</button></div>
+          <div className="setup-row">
+            {!settings.ai && (
+              <button className="primary" onClick={async () => {
+                onChange(await api.updateSettings({ ai: 'anthropic' }))
+                onConnected(false)
+              }}>
+                Write with this key
+              </button>
+            )}
+            <button onClick={async () => onChange(await api.updateSettings({ apiKey: '' }))}>Remove saved key</button>
+          </div>
         </>
       )}
     </section>
