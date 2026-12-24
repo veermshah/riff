@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cloneProject, songSeconds } from '@shared/project'
+import { freshRelease } from '@shared/release'
 import { copyAudio } from '../lib/audioStore'
 import { ago, clock } from '../lib/format'
 import { deleteSong, listSongs, saveSong, type SongRecord } from '../lib/library'
@@ -29,7 +30,7 @@ export function LibraryModal({ openId, onOpen, onNew, onOpenFile, onClose }: Pro
   const duplicate = async (r: SongRecord) => {
     const { project, takes } = cloneProject(r.project)
     for (const [from, to] of takes) await copyAudio(from, to)
-    await saveSong({ ...r, project: { ...project, title: `${project.title} copy` }, updatedAt: Date.now() }, false)
+    await saveSong({ ...r, project: { ...project, title: `${project.title} copy`, release: freshRelease(project.release) }, updatedAt: Date.now() }, false)
     refresh()
   }
 

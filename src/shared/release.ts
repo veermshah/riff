@@ -14,11 +14,11 @@ export type ReleaseStatus = (typeof RELEASE_STATUSES)[number]
 export const LINKS = ['spotify', 'apple', 'youtubeMusic', 'soundcloud'] as const
 export type LinkId = (typeof LINKS)[number]
 
-/** What the person says was made with AI. Riff suggests, they decide. */
+/** What the person says was made with AI; null until they have said. Riff suggests, they decide. */
 export interface AiAnswers {
-  music: boolean
-  vocals: boolean
-  lyrics: boolean
+  music: boolean | null
+  vocals: boolean | null
+  lyrics: boolean | null
   /** Names of the AI tools, for a distributor that asks. */
   tools: string
 }
@@ -117,6 +117,7 @@ export function httpsUrl(v: unknown): string {
 
 export const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().startsWith(s)
 
+const yesNo = (v: unknown) => (typeof v === 'boolean' ? v : null)
 const YT_ID = /^[\w-]{6,20}$/
 
 export function normalizeRelease(raw: unknown): ReleaseInfo {
@@ -132,12 +133,12 @@ export function normalizeRelease(raw: unknown): ReleaseInfo {
     genre: pick(r.genre, GENRES, ''),
     language: pick(r.language, LANGUAGES.map(([c]) => c), ''),
     instrumental: r.instrumental === true,
-    explicit: typeof r.explicit === 'boolean' ? r.explicit : null,
+    explicit: yesNo(r.explicit),
     year: year ? clamp(Math.round(year), 1900, 2200) : null,
     date: isDate(r.date) ? r.date : '',
     isrc: text(r.isrc, 20),
     upc: text(r.upc, 20),
-    ai: a ? { music: a.music === true, vocals: a.vocals === true, lyrics: a.lyrics === true, tools: text(a.tools, 400) } : null,
+    ai: a ? { music: yesNo(a.music), vocals: yesNo(a.vocals), lyrics: yesNo(a.lyrics), tools: text(a.tools, 400) } : null,
     distributor: pick(r.distributor, DISTRIBUTORS, 'routenote'),
     status: pick(r.status, RELEASE_STATUSES, 'draft'),
     done: texts(r.done, 60, 40),
@@ -233,7 +234,10 @@ export function storeTitle(title: string, r: ReleaseInfo, distributor: Distribut
 /** "2026 Name", for the © and ℗ fields. */
 export const rightsLine = (r: ReleaseInfo, people: People, now: string) => (people.owner.trim() ? `${r.year ?? now.slice(0, 4)} ${people.owner.trim()}` : '')
 
-/** One honest sentence per part, for a distributor or a video description. */
+/** All three questions have an answer. */
+export const aiAnswered = (ai: AiAnswers | null): ai is AiAnswers => !!ai && ai.music !== null && ai.vocals !== null && ai.lyrics !== null
+
+/** One honest sentence per part, for a distributor or a video description. Only once everything is answered. */
 export function aiText(ai: AiAnswers): string {
   const parts = [
     ai.music ? 'The music was made with AI tools.' : 'The music was made without AI.',

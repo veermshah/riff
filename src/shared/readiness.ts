@@ -2,7 +2,7 @@ import type { AiUse } from './backing'
 import { suggestExplicit } from './explicit'
 import type { Loudness } from './loudness'
 import type { Project } from './project'
-import { dateAdvice, isDate, type DistributorId, type People } from './release'
+import { aiAnswered, dateAdvice, isDate, type DistributorId, type People } from './release'
 
 // Is this song ready to go to stores? Everything a distributor sends songs back
 // for, checked before it is sent. The numbers come from the help pages linked
@@ -64,6 +64,7 @@ export const SOURCES = {
   routenoteGuide: 'https://support.routenote.com/kb-article/routenote-style-guide/',
   routenoteAi: 'https://support.routenote.com/kb-article/can-i-upload-ai-releases/',
   routenoteTime: 'https://support.routenote.com/kb-article/how-long-will-i-be-waiting-for-my-release-to-go-live/',
+  soundonRelease: 'https://www.soundon.global/knowledge/faq?group=releasing-music',
   soundonRules: 'https://www.soundon.global/knowledge/faq?group=moderation-guidelines',
   youtubeAi: 'https://support.google.com/youtube/answer/14328491'
 }
@@ -149,7 +150,7 @@ export function readiness(input: ReadyInput): ReadyItem[] {
     const { integrated: lufs, truePeak: peak } = audio.loudness
     if (lufs === -Infinity) add('loudness', 'fix', 'Loudness', 'The song is silent. Check what is muted.', toMix)
     else if (lufs < -16) add('loudness', 'think', 'Loudness', `${db(lufs)} LUFS, which is quieter than most songs. Spotify plays at −14 and only turns a song up as far as its peaks allow.`, toMix, SOURCES.loudness)
-    else if (lufs > -13 && peak > -2) add('loudness', 'think', 'Loudness', `${db(lufs)} LUFS. Spotify turns it down to −14, and songs this loud can sound rough there. Aim for −14.`, toMix, SOURCES.loudness)
+    else if (lufs > -13.5 && peak > -1.9) add('loudness', 'think', 'Loudness', `${db(lufs)} LUFS. Spotify turns that down to −14, and wants peaks under −2 dB in songs this loud. Aim for −14.`, toMix, SOURCES.loudness)
     else add('loudness', 'ok', 'Loudness', `${db(lufs)} LUFS. Spotify plays songs at −14.`, undefined, SOURCES.loudness)
 
     // A limiter set to −1 can read a hair above it.
@@ -158,7 +159,10 @@ export function readiness(input: ReadyInput): ReadyItem[] {
     else if (peak > -0.9) add('peaks', 'think', 'Peaks', `Peaks reach ${db(peak)} dB. Keep them under −1 so they survive being turned into a stream.`, toMix, SOURCES.loudness)
     else add('peaks', 'ok', 'Peaks', `The loudest moment is ${db(peak)} dB, with room to spare.`)
 
-    if (audio.silentStart > 5 || audio.silentEnd > 5) add('silence', 'fix', 'Silence', `There are ${Math.round(Math.max(audio.silentStart, audio.silentEnd))} seconds of silence at the ${audio.silentStart > audio.silentEnd ? 'start' : 'end'}. SoundOn refuses more than 5.`, toArrange, SOURCES.soundonRules)
+    const most = Math.max(audio.silentStart, audio.silentEnd)
+    const where = `There are ${Math.round(most)} seconds of silence at the ${audio.silentStart > audio.silentEnd ? 'start' : 'end'}.`
+    if (most > 5 && soundon) add('silence', 'fix', 'Silence', `${where} SoundOn refuses more than 5.`, toArrange, SOURCES.soundonRules)
+    else if (most > 5) add('silence', 'think', 'Silence', `${where} Is that meant to be there?`, toArrange)
     else if (audio.silentStart > 1.5) add('silence', 'think', 'Silence', `The song starts after ${audio.silentStart.toFixed(1)} seconds of silence. Many people skip before that.`, toArrange)
     else add('silence', 'ok', 'Silence', 'It starts and stops where it should.')
   }
@@ -208,7 +212,7 @@ export function readiness(input: ReadyInput): ReadyItem[] {
   if (lead.verdict === 'none') add('date', 'fix', 'Release date', 'Choose the day it comes out.', toDetails)
   else if (r.status !== 'draft') add('date', 'ok', 'Release date', `Coming out on ${r.date}.`)
   else if (lead.verdict === 'past') add('date', 'fix', 'Release date', 'That day has already been.', toDetails)
-  else if (lead.verdict === 'soon') add('date', 'think', 'Release date', `Stores may not have it by then. Sent today, it can take until ${lead.inStores}.`, toDetails, soundon ? 'https://www.soundon.global/knowledge/faq?group=releasing-music' : SOURCES.routenoteTime)
+  else if (lead.verdict === 'soon') add('date', 'think', 'Release date', `Stores may not have it by then. Sent today, it can take until ${lead.inStores}.`, toDetails, soundon ? SOURCES.soundonRelease : SOURCES.routenoteTime)
   else if (lead.verdict === 'tight') add('date', 'think', 'Release date', 'In time for stores, but too late to pitch it to Spotify’s playlist editors. They want it a week before.', toDetails, SOURCES.pitch)
   else add('date', 'ok', 'Release date', 'Enough time for stores and for a playlist pitch.', undefined, SOURCES.pitch)
 
@@ -218,13 +222,13 @@ export function readiness(input: ReadyInput): ReadyItem[] {
   if (!cover) add('cover', 'fix', 'Cover', 'Every release needs one.', toCover)
   else if (cover.width !== 3000 || cover.height !== 3000) add('cover', 'fix', 'Cover', `It is ${cover.width} × ${cover.height}. Distributors want 3000 × 3000.`, toCover, SOURCES.routenoteCover)
   else if (cover.type !== 'image/jpeg') add('cover', 'fix', 'Cover', 'It has to be a JPG picture.', toCover, SOURCES.routenoteCover)
-  else if (cover.bytes > 10e6) add('cover', 'fix', 'Cover', `The file is ${(cover.bytes / 1e6).toFixed(0)} MB. SoundOn stops at 10.`, toCover, SOURCES.soundonRules)
+  else if (cover.bytes >= (soundon ? 10e6 : 25e6)) add('cover', 'fix', 'Cover', `The file is ${(cover.bytes / 1e6).toFixed(0)} MB. ${soundon ? 'SoundOn takes less than 10.' : 'RouteNote takes less than 25.'}`, toCover, soundon ? SOURCES.soundonRules : SOURCES.routenoteCover)
   else if ((cover.title && !same(cover.title, p.title)) || (cover.artist && !same(cover.artist, r.artist))) add('cover', 'fix', 'Cover', 'The words on it no longer match your title and artist name. Stores send that back.', toCover, SOURCES.soundonRules)
   else add('cover', 'ok', 'Cover', `3000 × 3000 JPG, ${(cover.bytes / 1e6).toFixed(1)} MB.`)
 
   // -- AI --------------------------------------------------------------------------
   const toAi = { to: 'ai' as const, label: 'Answer the AI questions' }
-  if (!r.ai) add('ai', 'fix', 'Made with AI', 'Say which parts AI made. YouTube requires it for AI music, and distributors ask.', toAi, SOURCES.youtubeAi)
+  if (!aiAnswered(r.ai)) add('ai', 'fix', 'Made with AI', 'Say which parts AI made. YouTube requires it for AI music, and distributors ask.', toAi, SOURCES.youtubeAi)
   else if ((ai.music && !r.ai.music) || (ai.vocals && !r.ai.vocals)) add('ai', 'think', 'Made with AI', `You said no AI ${ai.music && !r.ai.music ? 'music' : 'vocals'}, but Riff thinks there is some in the song.`, toAi, SOURCES.youtubeAi)
   else add('ai', 'ok', 'Made with AI', r.ai.music || r.ai.vocals || r.ai.lyrics ? 'You have said what AI made.' : 'You said no AI was used.')
 
