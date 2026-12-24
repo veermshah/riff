@@ -101,8 +101,12 @@ export function RecordTab(props: Props) {
       </div>
       <div className="rec-hear"><HearYourself audio={audio} recorder={recorder} compact /></div>
       {recorder.error && <p className="notice error-text">{recorder.error} <button className="link" onClick={() => recorder.setError('')}>OK</button></p>}
-      {!measured && !recorder.error && !recorder.busy && !project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded')) && (
-        <p className="notice">First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</p>
+      {!measured && !recorder.error && !recorder.busy && (
+        <p className="notice">
+          {project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded'))
+            ? <>Riff doesn’t know the delay of this mic and output yet, so your takes may land a little late. <button className="link" onClick={props.onSetup}>Measure it</button> once.</>
+            : <>First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</>}
+        </p>
       )}
       <SingAlong project={project} player={player} onWriteMelody={props.composing || recorder.busy ? null : props.onWriteMelody} onEditLyrics={props.onWriteLyrics} />
       <div className="sheet">

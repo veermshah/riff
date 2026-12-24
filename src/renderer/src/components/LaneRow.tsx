@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useState } from 'react'
-import { deleteTake, hearTake, layout, placesOf, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
+import { deleteTake, hearTake, layout, placesOf, slipTake, stepSeconds, type Lane, type Project, type Take } from '@shared/project'
 import { STEPS_PER_BAR, VOICES } from '@shared/song'
 import { canLead } from '@shared/voiceLanes'
 import type { Player } from '../hooks/usePlayer'
@@ -25,6 +25,8 @@ interface Props {
   onSelect: () => void
 }
 
+/** Seconds. Small enough to feel, too small to hear as a jump. */
+const NUDGE = 0.005
 const VOICE_INK = '#ffcbe6'
 const MUSIC_INK = '#ffe08a'
 const paper = (a: number) => `rgba(243, 239, 230, ${a})`
@@ -103,6 +105,16 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
               onDelete={() => mapLane((l) => deleteTake(l, t.id))}
             />
           ))}
+          {take?.kind === 'recorded' && (
+            <div className="setup-row">
+              <span>Timing of {take.name}</span>
+              <div className="seg">
+                <button onClick={(e) => mapLane((l) => slipTake(l, take.id, e.shiftKey ? -0.001 : -NUDGE, stepSec))} title="Move this take 5 ms earlier. With Shift: 1 ms">Earlier</button>
+                <button onClick={(e) => mapLane((l) => slipTake(l, take.id, e.shiftKey ? 0.001 : NUDGE, stepSec))} title="Move this take 5 ms later. With Shift: 1 ms">Later</button>
+              </div>
+              <small>5 ms a click. If you sound late, move it earlier.</small>
+            </div>
+          )}
           {take?.kind === 'recorded' && <TuneControls project={project} take={take} onTune={(tune, settled) => vocals.retune(take.id, { tune }, settled)} onEditNotes={() => setEditing(true)} />}
           {canLead(lane) && <VoiceControls project={project} lane={lane} edit={edit} />}
           {editing && take?.kind === 'recorded' && (

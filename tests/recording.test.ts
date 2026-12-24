@@ -4,7 +4,7 @@ import { noiseFloor, toDb } from '../src/shared/dsp/level'
 import { Compressor } from '../src/shared/dsp/compressor'
 import { measureLoudness } from '../src/shared/loudness'
 import { singPlan } from '../src/shared/singPlan'
-import { addSection, cloneProject, emptyProject, layout, newLane, newSection, repeatSlot, updateSection, type Take } from '../src/shared/project'
+import { addSection, cloneProject, emptyProject, layout, newLane, newSection, normalizeProject, repeatSlot, slipTake, updateSection, type Clip, type Take } from '../src/shared/project'
 import { DEFAULT_TUNE } from '../src/shared/song'
 
 // Repeatable noise.
@@ -107,4 +107,49 @@ it('copies a song with new ids for its recordings', () => {
   expect(project.id).not.toBe(p.id)
   expect(project.lanes[0].takes[0].id).toBe(id)
   expect(project.lanes[0].clips[0].take).toBe(id)
+})
+
+describe('slipTake', () => {
+  const step = 0.1
+  const take = (id: string, more: Partial<Take> = {}): Take => ({ id, name: id, kind: 'recorded', start: 20, duration: 4, tune: { ...DEFAULT_TUNE }, ...more })
+  const lane = (takes: Take[], clips: Omit<Clip, 'id'>[]) => ({ ...newLane('Vocal', 'vocal'), takes, clips: clips.map((c, i) => ({ id: `c${i}`, ...c })) })
+  /** Which second of the take is heard at a step. */
+  const heard = (l: ReturnType<typeof lane>, id: string, at: number) => {
+    const c = l.clips.find((x) => x.take === id && at >= x.start && at < x.start + x.length / step)
+    return c && c.offset + (at - c.start) * step
+  }
+  it('moves a whole take both ways and back again', () => {
+    const l = lane([take('a')], [{ take: 'a', start: 20, offset: 0, length: 4 }])
+    const early = slipTake(l, 'a', -0.02, step)
+    expect(early.takes[0].start).toBeCloseTo(19.8)
+    expect(heard(early, 'a', 30)).toBeCloseTo(1.02)
+    expect(early.clips[0]).toMatchObject({ offset: 0, take: 'a' })
+    const back = slipTake(early, 'a', 0.02, step)
+    expect(back.clips[0].start).toBeCloseTo(20)
+    expect(back.clips[0].length).toBeCloseTo(4)
+  })
+  it('keeps the joins with other takes where they are', () => {
+    const l = lane([take('a'), take('b')], [{ take: 'a', start: 20, offset: 0, length: 1 }, { take: 'b', start: 30, offset: 1, length: 1 }, { take: 'a', start: 40, offset: 2, length: 2 }])
+    for (const by of [-0.03, 0.03]) {
+      const s = slipTake(l, 'b', by, step)
+      expect(s.clips.map((c) => c.start)).toEqual([20, 30, 40])
+      expect(heard(s, 'b', 35)).toBeCloseTo(1.5 - by)
+      expect(heard(s, 'a', 45)).toBeCloseTo(2.5)
+      const a = slipTake(l, 'a', by, step)
+      expect(heard(a, 'a', 25)).toBeCloseTo(0.5 - by)
+      expect(heard(a, 'a', 45)).toBeCloseTo(2.5 - by)
+      for (const c of a.clips) expect(c.offset + c.length).toBeLessThanOrEqual(4 + 1e-9)
+      a.clips.slice(1).forEach((c, i) => expect(c.start).toBeGreaterThanOrEqual(a.clips[i].start + a.clips[i].length / step - 1e-9))
+    }
+  })
+  it('loses only what falls before the song, and survives being saved', () => {
+    const l = lane([take('a', { start: 0 })], [{ take: 'a', start: 0, offset: 0, length: 4 }])
+    const s = slipTake(l, 'a', -0.05, step)
+    expect(s.clips[0]).toMatchObject({ start: 0 })
+    expect(heard(s, 'a', 10)).toBeCloseTo(1.05)
+    const again = normalizeProject({ ...emptyProject(), lanes: [s] })!.lanes[0]
+    expect(heard(again, 'a', 10)).toBeCloseTo(1.05)
+    expect(again.takes[0].places?.[0].offset).toBeCloseTo(0.05)
+    expect(heard(slipTake(again, 'a', 0.05, step), 'a', 10)).toBeCloseTo(1)
+  })
 })

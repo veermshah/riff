@@ -517,6 +517,45 @@ export function hearTake(lane: Lane, takeId: string, from: number, to: number, s
   return clips === lane.clips ? lane : { ...lane, clips }
 }
 
+/**
+ * Move a take a little against the song: `seconds` later, or earlier when below
+ * zero. Joins with other takes stay where they are; only the singing slides.
+ */
+export function slipTake(lane: Lane, takeId: string, seconds: number, stepSec: number): Lane {
+  const take = lane.takes.find((t) => t.id === takeId)
+  if (!take) return lane
+  const by = seconds / stepSec
+  const places = placesOf(take).map((x) => {
+    // Nothing sounds before the song does.
+    const at = Math.abs(x.start + by) < 1e-9 ? 0 : x.start + by
+    const early = Math.max(0, -at)
+    return { start: at + early, offset: x.offset + early * stepSec, length: Math.max(0, x.length - early * stepSec) }
+  })
+  const whole = places.length === 1 && places[0].offset === 0 && places[0].length === take.duration
+  const { places: _, ...rest } = take
+  const moved: Take = whole ? { ...rest, start: places[0].start } : { ...rest, places }
+
+  const sorted = [...lane.clips].sort((a, b) => a.start - b.start)
+  const clips = sorted.map((c, i) => {
+    if (c.take !== takeId) return c
+    const end = c.start + c.length / stepSec
+    const before = sorted[i - 1]
+    const after = sorted[i + 1]
+    // An end where the recording itself ends moves along, as far as there is room.
+    const opens = c.offset < 1e-6
+    const closes = c.offset + c.length > take.duration - 1e-6
+    const from = opens ? Math.max(c.start + by, before ? before.start + before.length / stepSec : 0) : c.start
+    const to = closes ? Math.min(end + by, after ? after.start : Infinity) : end
+    // What was heard at c.start is now heard at c.start + by.
+    const at = c.offset + (from - c.start - by) * stepSec
+    const offset = Math.abs(at) < 1e-9 ? 0 : at
+    const early = Math.max(0, -offset)
+    const length = Math.min((to - from) * stepSec, take.duration - offset) - early
+    return { ...c, start: from + early / stepSec, offset: offset + early, length }
+  })
+  return { ...lane, takes: lane.takes.map((t) => (t.id === takeId ? moved : t)), clips: clips.filter((c) => c.length > 0.001) }
+}
+
 export function newLane(name: string, kind: Lane['kind']): Lane {
   return { id: `l${newId().slice(1)}`, name, kind, volume: kind === 'vocal' ? 0.9 : 0.8, muted: false, takes: [], clips: [] }
 }
