@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { creditAi } from '@shared/backing'
 import { AI_NAMES } from '@shared/chatgpt'
-import { audioIds, emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
+import { audioIds, emptyProject, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
-import { songToMidi } from '@shared/midi'
+import { importMidiFile } from '@shared/midiImport'
 import type { FileKind, Settings } from '@shared/ipc'
 import { api } from './lib/api'
 import { audioSeconds, fromBuffer } from './lib/audio'
+import { isCancelled } from './lib/audioJobs'
 import { isHeld, onHeld, putAudio, storeHeld } from './lib/audioStore'
 import { demoProject } from './lib/demo'
-import { encodeAudio, FORMATS } from './lib/encode'
 import { blankRecord, loadSong, saveSong, type SongRecord } from './lib/library'
-import { renderMaster } from './lib/master'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { holdSong } from './lib/songLock'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
@@ -31,6 +30,7 @@ import { AudioSetup } from './components/AudioSetup'
 import { Cassette } from './components/Cassette'
 import { ChatPanel } from './components/ChatPanel'
 import { KeycapIcon, LoopIcon, PlayIcon, RedoIcon, SlidersIcon, SongsIcon, StopIcon, UndoIcon } from './components/Icons'
+import { ExportMenu } from './components/ExportMenu'
 import { isTextEntry, KeyboardPanel } from './components/KeyboardPanel'
 import { LibraryModal } from './components/LibraryModal'
 import { LyricsPanel } from './components/LyricsPanel'
@@ -42,10 +42,11 @@ import { ReleaseTab } from './components/ReleaseTab'
 import { SettingsModal } from './components/SettingsModal'
 import { SongSettings } from './components/SongSettings'
 import { StartScreen } from './components/StartScreen'
+import { WorkStatus, type Job } from './components/WorkStatus'
 
 const TABS: [Tab, string][] = [['write', 'Write'], ['arrange', 'Arrange'], ['record', 'Record'], ['mix', 'Mix'], ['release', 'Release']]
 const AUDIO_FILE: FileKind = { label: 'Audio', ext: ['wav', 'mp3', 'flac', 'm4a', 'ogg', 'aac', 'webm'] }
-const MIDI_FILE: FileKind = { label: 'MIDI', ext: ['mid'] }
+const MIDI_FILE: FileKind = { label: 'MIDI', ext: ['mid', 'midi'] }
 
 interface Props {
   record: SongRecord
@@ -84,6 +85,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [showLibrary, setShowLibrary] = useState(false)
   const [showAudio, setShowAudio] = useState(false)
   const [working, setWorking] = useState('')
+  const job = useRef<Job | null>(null)
 
   const vocals = useVocals({ project, latest, edit, takes, canAskAi: !!settings.ai, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
@@ -200,31 +202,23 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
 
   // -- Files --------------------------------------------------------------------
 
-  const work = async (label: string, job: () => Promise<string | null | void>) => {
+  const work: Studio['work'] = async (label, run, cancel = false) => {
     if (working) return
+    const mine: Job = { abort: new AbortController(), cancel, done: -1 }
+    job.current = mine
     setWorking(label)
     try {
       await takes.ready()
-      const done = await job()
+      const done = await run({ signal: mine.abort.signal, onProgress: (d) => { mine.done = d } })
       if (done) flash(done)
     } catch (err) {
+      if (isCancelled(err)) return
       console.error(err)
       flash(err instanceof Error && err.message ? err.message.slice(0, 200) : 'Something went wrong. Try again.')
     } finally {
       setWorking('')
     }
   }
-
-  const exportAudio = () => work('Rendering your song to audio…', async () => {
-    const { audio: mix } = await renderMaster(latest.current, takes.buffers)
-    const path = await api.saveFile(await encodeAudio(mix, 'wav16'), project.title, FORMATS.wav16)
-    return path && `Saved ${path}`
-  })
-
-  const exportMidi = () => work('Writing MIDI…', async () => {
-    const path = await api.saveFile(songToMidi(flatten(latest.current), 1), project.title, MIDI_FILE)
-    return path && `Saved ${path}`
-  })
 
   const saveFile = () => work('Packing your song…', async () => {
     const path = await api.saveFile(await packProject(latest.current), project.title, PROJECT_FILE)
@@ -235,6 +229,16 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     const file = await api.openFile(PROJECT_FILE)
     if (!file) return
     const opened = blankRecord(await unpackProject(file.bytes))
+    await saveSong(opened)
+    onOpen(opened)
+  })
+
+  const importMidi = () => work('Reading the notes…', async () => {
+    const file = await api.openFile(MIDI_FILE)
+    if (!file) return
+    const { project: song, notes } = importMidiFile(file.bytes, file.name.replace(/\.\w+$/, ''))
+    // What came across, and what didn't, is waiting in the conversation.
+    const opened = { ...blankRecord(song), turns: [{ role: 'assistant' as const, text: notes }] }
     await saveSong(opened)
     onOpen(opened)
   })
@@ -303,20 +307,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         <button className={showKeys && tab === 'arrange' ? 'on' : ''} onClick={toggleKeys} disabled={recorder.busy} title="Play with your keyboard (`)"><KeycapIcon /> Keys</button>
         <button onClick={() => setShowLibrary(true)} disabled={recorder.busy} title="All your songs"><SongsIcon /> Songs</button>
         <Popover className={empty ? '' : 'primary'} label={working ? 'Working…' : 'Export'} align="right" title="Download or save your song">
-          {(close) => {
-            const item = (title: string, text: string, run: () => void, off = empty) => (
-              <button disabled={off || !!working || recorder.busy} onClick={() => { close(); run() }}><strong>{title}</strong><span>{text}</span></button>
-            )
-            return (
-              <div className="menu">
-                {item('Download audio', 'The whole song as WAV', exportAudio)}
-                {item('Download MIDI', 'Open the notes in GarageBand, Ableton, FL…', exportMidi, !project.parts.length)}
-                {item('Save project file', 'A copy with your recordings, to reopen in Riff', saveFile)}
-                <hr />
-                {item('Open project file…', 'Adds it to your songs', openFile, false)}
-              </div>
-            )
-          }}
+          {(close) => <ExportMenu close={close} empty={empty} onSaveFile={saveFile} onOpenFile={openFile} onImportMidi={importMidi} />}
         </Popover>
         <button className="icon" onClick={() => setSettingsOpen('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
@@ -438,7 +429,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         </div>
       </div>
 
-      {working ? <div className="status"><span className="spinner" /> {working}</div> : status && <div className="status" role="status">{status}</div>}
+      {working ? <WorkStatus label={working} job={job} /> : status && <div className="status" role="status">{status}</div>}
       {showAudio && <AudioSetup audio={audio} recorder={recorder} onClose={() => setShowAudio(false)} />}
       {showLibrary && (
         <LibraryModal

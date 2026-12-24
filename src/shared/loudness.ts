@@ -1,7 +1,7 @@
 // Loudness the way streaming services measure it (ITU-R BS.1770, EBU R128).
 
-/** Second-order filter coefficients, a0 = 1. */
-interface Biquad { b0: number; b1: number; b2: number; a1: number; a2: number }
+import type { Biquad } from './dsp/biquad'
+import { truePeak } from './dsp/truePeak'
 
 /** The two K-weighting filters, worked out for any sample rate. */
 function kWeighting(sr: number): [Biquad, Biquad] {
@@ -22,34 +22,78 @@ function kWeighting(sr: number): [Biquad, Biquad] {
   return [shelf, highpass]
 }
 
-const lufs = (power: number) => (power > 0 ? -0.691 + 10 * Math.log10(power) : -Infinity)
+export const lufs = (power: number) => (power > 0 ? -0.691 + 10 * Math.log10(power) : -Infinity)
 
-/** Power of every 100 ms step per window of `window` steps, all channels together. */
-function windowPowers(channels: Float32Array[], sr: number, window: number): number[] {
-  const step = Math.round(sr * 0.1)
-  const steps = Math.floor((channels[0]?.length ?? 0) / step)
-  const sums = new Float64Array(steps)
-  for (const x of channels) {
-    const [s, h] = kWeighting(sr)
-    let [x1, x2, y1, y2, z1, z2] = [0, 0, 0, 0, 0, 0]
-    for (let i = 0; i < steps; i++) {
-      let sum = 0
-      for (let j = i * step; j < (i + 1) * step; j++) {
-        const y = s.b0 * x[j] + s.b1 * x1 + s.b2 * x2 - s.a1 * y1 - s.a2 * y2
-        const z = h.b0 * y + h.b1 * y1 + h.b2 * y2 - h.a1 * z1 - h.a2 * z2
-        x2 = x1; x1 = x[j]; y2 = y1; y1 = y; z2 = z1; z1 = z
-        sum += z * z
-      }
-      sums[i] += sum
+/** Adds up loudness as sound comes in, one tenth of a second at a time. */
+export class LoudnessMeter {
+  /** Power of every finished tenth of a second, all channels together. */
+  readonly steps: number[] = []
+  private filters: [Biquad, Biquad]
+  private state: Float64Array[]
+  private size: number
+  private n = 0
+  private sum = 0
+
+  constructor(sampleRate: number, channels = 2) {
+    this.filters = kWeighting(sampleRate)
+    this.state = Array.from({ length: channels }, () => new Float64Array(4))
+    this.size = Math.round(sampleRate * 0.1)
+  }
+
+  push(channels: Float32Array[], n = channels[0].length) {
+    for (let from = 0; from < n;) {
+      const to = Math.min(n, from + this.size - this.n)
+      for (let c = 0; c < this.state.length; c++) this.sum += this.add(channels[c], from, to, this.state[c])
+      this.n += to - from
+      from = to
+      if (this.n < this.size) return
+      this.steps.push(this.sum / this.size)
+      this.n = this.sum = 0
     }
   }
-  const out: number[] = []
-  for (let i = 0; i + window <= steps; i++) {
-    let p = 0
-    for (let j = i; j < i + window; j++) p += sums[j]
-    out.push(p / (window * step))
+
+  private add(x: Float32Array, from: number, to: number, z: Float64Array): number {
+    const [s, h] = this.filters
+    let [s1, s2, h1, h2] = z
+    let sum = 0
+    for (let i = from; i < to; i++) {
+      const v = x[i]
+      const y = s.b0 * v + s1
+      s1 = s.b1 * v - s.a1 * y + s2
+      s2 = s.b2 * v - s.a2 * y
+      const w = y + h1
+      h1 = -2 * y - h.a1 * w + h2
+      h2 = y - h.a2 * w
+      sum += w * w
+    }
+    z[0] = Math.abs(s1) < 1e-20 ? 0 : s1
+    z[1] = Math.abs(s2) < 1e-20 ? 0 : s2
+    z[2] = Math.abs(h1) < 1e-20 ? 0 : h1
+    z[3] = Math.abs(h2) < 1e-20 ? 0 : h2
+    return sum
   }
-  return out
+
+  /** Average power of every stretch of `count` steps. */
+  private windows(count: number): number[] {
+    const out: number[] = []
+    for (let i = count; i <= this.steps.length; i++) {
+      let p = 0
+      for (let j = i - count; j < i; j++) p += this.steps[j]
+      out.push(p / count)
+    }
+    return out
+  }
+
+  /** The whole of it, LUFS. */
+  integrated = () => lufs(mean(gated(this.windows(4), -10)))
+  shortTerm = () => this.windows(30).map(lufs)
+
+  /** Difference between quiet and loud parts, LU. */
+  range(): number {
+    const spread = gated(this.windows(30), -20).map(lufs).sort((a, b) => a - b)
+    const at = (q: number) => spread[Math.min(spread.length - 1, Math.round(q * (spread.length - 1)))] ?? 0
+    return spread.length ? at(0.95) - at(0.1) : 0
+  }
 }
 
 const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / (x.length || 1)
@@ -58,39 +102,6 @@ function gated(powers: number[], relative: number): number[] {
   const loud = powers.filter((p) => lufs(p) > -70)
   const gate = lufs(mean(loud)) + relative
   return loud.filter((p) => lufs(p) > gate)
-}
-
-/** 48-tap interpolator, four phases: finds peaks that fall between samples. */
-const PHASES = (() => {
-  const taps = 48
-  return Array.from({ length: 4 }, (_, ph) => Float32Array.from({ length: taps / 4 }, (_, k) => {
-    const n = k * 4 + ph - (taps - 1) / 2
-    const w = 0.5 + 0.5 * Math.cos((2 * Math.PI * n) / taps)
-    const t = (Math.PI * n) / 4
-    return (t === 0 ? 1 : Math.sin(t) / t) * w
-  }))
-})()
-
-/** Highest level the signal really reaches once it is turned back into sound, linear. */
-export function truePeak(channels: Float32Array[]): number {
-  let m = 0
-  for (const x of channels) {
-    for (let i = 0; i < x.length; i++) {
-      const a = Math.abs(x[i])
-      if (a > m) m = a
-    }
-    // Only neighbourhoods that are already loud can hide a higher peak.
-    for (let i = 0; i < x.length; i++) {
-      if (Math.abs(x[i]) < m * 0.5) continue
-      for (const h of PHASES) {
-        let v = 0
-        for (let k = 0; k < h.length; k++) v += h[k] * (x[i + 6 - k] ?? 0)
-        if (v < 0) v = -v
-        if (v > m) m = v
-      }
-    }
-  }
-  return m
 }
 
 export interface Loudness {
@@ -107,14 +118,12 @@ export interface Loudness {
 export function measureLoudness(channels: Float32Array[], sampleRate: number): Loudness {
   // A mono file plays from both speakers, so it counts twice.
   const both = channels.length === 1 ? [channels[0], channels[0]] : channels
-  const momentary = windowPowers(both, sampleRate, 4)
-  const short = windowPowers(both, sampleRate, 30)
-  const spread = gated(short, -20).map(lufs).sort((a, b) => a - b)
-  const at = (q: number) => spread[Math.min(spread.length - 1, Math.round(q * (spread.length - 1)))] ?? 0
+  const meter = new LoudnessMeter(sampleRate, both.length)
+  meter.push(both)
   return {
-    integrated: lufs(mean(gated(momentary, -10))),
-    shortTermMax: Math.max(-Infinity, ...short.map(lufs)),
-    range: spread.length ? at(0.95) - at(0.1) : 0,
+    integrated: meter.integrated(),
+    shortTermMax: meter.shortTerm().reduce((a, b) => Math.max(a, b), -Infinity),
+    range: meter.range(),
     truePeak: 20 * Math.log10(Math.max(1e-9, truePeak(channels)))
   }
 }
