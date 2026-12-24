@@ -17,21 +17,34 @@ const isPiece = (s?: AiSource) => s?.task === 'redo' || s?.task === 'extend'
 export const bandLane = (p: Project): Lane | undefined =>
   p.lanes.filter((l) => l.kind === 'music' && l.takes.some((t) => t.source && !t.source.part)).at(-1)
 
-/** The whole steps a take covers, wherever its sections are now. */
-export function reachOf(take: Take, bpm: number): Range {
+/**
+ * The stretches of the song a take is for, wherever its sections are now. A
+ * part that was made again has a sliver either side for the joins, which
+ * doesn't count and may even have ended up somewhere else.
+ */
+function stretchesOf(take: Take, bpm: number): Range[] {
   const stepSec = stepSeconds(bpm)
-  const places = placesOf(take)
-  const from = Math.min(...places.map((x) => x.start))
-  const to = Math.max(...places.map((x) => x.start + x.length / stepSec))
-  return isPiece(take.source) ? [Math.ceil(from - 1e-3), Math.floor(to + 1e-3)] : [Math.max(0, from), to]
+  const all = placesOf(take).map((x): Range => [x.start, x.start + x.length / stepSec])
+  if (!isPiece(take.source)) return all
+  const whole = all.map(([a, b]): Range => [Math.max(0, Math.ceil(a - 1e-3)), Math.floor(b + 1e-3)]).filter(([a, b]) => b > a)
+  return whole.length ? whole : all
 }
+
+/** From the first to the last step a take covers. */
+const reachOf = (take: Take, bpm: number): Range => {
+  const all = stretchesOf(take, bpm)
+  return [Math.min(...all.map((x) => x[0])), Math.max(...all.map((x) => x[1]))]
+}
+
+const hear = (lane: Lane, take: Take, bpm: number): Lane =>
+  stretchesOf(take, bpm).reduce((l, [from, to]) => hearTake(l, take.id, from, to, stepSeconds(bpm)), lane)
 
 /** Add a version to a lane and, if wanted, make it the one you hear. The song's own instruments make way for a new band. */
 export function addVersion(p: Project, take: Take, opts: { lane: Lane; hear: boolean }): Project {
   const existing = p.lanes.find((l) => l.id === opts.lane.id)
   const lane = existing ?? opts.lane
   const added = { ...lane, takes: [...lane.takes, take] }
-  const filled = opts.hear ? hearTake(added, take.id, ...reachOf(take, p.bpm), stepSeconds(p.bpm)) : added
+  const filled = opts.hear ? hear(added, take, p.bpm) : added
   return {
     ...p,
     bandMuted: p.bandMuted || (opts.hear && !take.source?.part && !isPiece(take.source)),
@@ -48,7 +61,7 @@ export const hearVersion = (p: Project, laneId: string, takeId: string): Project
   ...p,
   lanes: p.lanes.map((l) => {
     const take = l.id === laneId && l.takes.find((t) => t.id === takeId)
-    return take ? hearTake(l, takeId, ...reachOf(take, p.bpm), stepSeconds(p.bpm)) : l
+    return take ? hear(l, take, p.bpm) : l
   })
 })
 

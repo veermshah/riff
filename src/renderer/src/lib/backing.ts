@@ -1,4 +1,5 @@
-import { stepSeconds, totalSteps, type Lane, type Project } from '@shared/project'
+import { layout, stepSeconds, totalSteps, type Lane, type Project } from '@shared/project'
+import { STEPS_PER_BAR } from '@shared/song'
 import { isMelodyPart } from '@shared/vocals/tune'
 import type { Fit, FitJob } from '@shared/dsp/fit'
 import { fromBuffer, type StoredAudio } from './audio'
@@ -16,12 +17,35 @@ const loudest = (a: StoredAudio) => {
   return m
 }
 
-/** Riff's own band playing the whole song, without the tune you are going to sing. Null when there is nothing to hear. */
+/**
+ * Riff's own band playing the whole song, without the tune you are going to
+ * sing. Null when there is nothing to hear. Two bars at a time, and bars that
+ * repeat only once: a long song in one go takes many times longer.
+ */
 export async function songGuide(p: Project): Promise<StoredAudio | null> {
-  const tail = Math.max(2, SHORTEST - totalSteps(p) * stepSeconds(p.bpm))
+  const stepSec = stepSeconds(p.bpm)
   const band: Project = { ...p, bandMuted: false, lanes: [], parts: p.parts.filter((x) => !isMelodyPart(x)) }
-  const audio = await renderProject(band, new Map(), { sampleRate: MODEL_RATE, tail })
-  return loudest(audio) > 0.005 ? audio : null
+  const seconds = Math.max(totalSteps(p) * stepSec + 2, SHORTEST)
+  const out: StoredAudio = { sampleRate: MODEL_RATE, channels: [0, 1].map(() => new Float32Array(Math.round(seconds * MODEL_RATE))) }
+  const done = new Map<string, StoredAudio>()
+  for (const { section, from, to } of layout(band)) {
+    for (let a = from; a < to; a += 2 * STEPS_PER_BAR) {
+      const starts = a - from
+      const notes = Object.entries(section.notes).map(([id, list]) => [id, list.filter((n) => n.start >= starts && n.start < starts + 2 * STEPS_PER_BAR).map((n) => ({ ...n, start: n.start - starts }))] as const)
+      const longest = Math.max(0, ...notes.flatMap(([, list]) => list.map((n) => n.length)))
+      const key = JSON.stringify([notes, Math.min(to - a, 2 * STEPS_PER_BAR)])
+      const piece = done.get(key) ?? await renderProject(band, new Map(), {
+        range: [a, Math.min(to, a + 2 * STEPS_PER_BAR)], sampleRate: MODEL_RATE, tail: Math.min(10, longest * stepSec + 1), dry: true
+      })
+      done.set(key, piece)
+      const at = Math.round(a * stepSec * MODEL_RATE)
+      out.channels.forEach((c, i) => {
+        const x = piece.channels[i] ?? piece.channels[0]
+        for (let j = 0, n = Math.min(x.length, c.length - at); j < n; j++) c[at + j] += x[j]
+      })
+    }
+  }
+  return loudest(out) > 0.005 ? out : null
 }
 
 /** Your singing on its own, dry. Your own takes if there are any, otherwise the computer voice. */
