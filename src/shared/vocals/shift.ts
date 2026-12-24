@@ -271,9 +271,6 @@ export function layOut(x: Float32Array, sampleRate: number, pulses: Pulses, move
   const out = new Float32Array(time ? Math.round(time.length * sampleRate) : x.length)
   const late = (at: number) => (move.delay ? move.delay(at / sampleRate) * sampleRate : 0)
   const sourceOf = (at: number) => (time ? time.source(at / sampleRate) * sampleRate : at - late(at))
-  // Held sounds come from a few pulses used again and again. In a fixed order that would hum along.
-  let seed = 1
-  const chance = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   const size = 2 ** ((move.formant ?? 0) / 12)
   const table = size > 1.001 ? reader(0.97 / size) : PLAIN
   // How much of the original is left: all of it between voiced stretches, none inside one.
@@ -297,10 +294,6 @@ export function layOut(x: Float32Array, sampleRate: number, pulses: Pulses, move
       if (there > end + T * 0.5) break
       let j = k
       while (j + 1 < K && Math.abs(marks[j + 1] - there) <= Math.abs(marks[j] - there)) j++
-      if (time && there - source < 0.6 * (then - at)) {
-        const near = Math.min(K - 1, Math.max(0, j + Math.floor(chance() * 5) - 2))
-        j = near === from[from.length - 1] ? Math.min(K - 1, j + 1) : near
-      }
       to.push(then)
       from.push(j)
       if (to.length > (time ? 400 : 20) * K) break
@@ -314,7 +307,13 @@ export function layOut(x: Float32Array, sampleRate: number, pulses: Pulses, move
       // More pulses a second carry more energy; the singer didn't get louder.
       const apart = j + 1 < J ? to[j + 1] - to[j] : after
       const gain = Math.sqrt(Math.min(4, apart / after))
-      piece(x, marks[m], to[j], before, after, size, gain, table, out)
+      // A held sound is a few pulses drawn out. Each piece is a blend of the two
+      // around its moment, so that one melts into the next without a step.
+      const there = time ? sourceOf(to[j]) : marks[m]
+      const other = there < marks[m] ? m - 1 : m + 1
+      const share = time && j && j < J - 1 && other >= 0 && other < K ? Math.min(0.5, Math.abs(there - marks[m]) / Math.abs(marks[other] - marks[m])) : 0
+      piece(x, marks[m], to[j], before, after, size, gain * (1 - share), table, out)
+      if (share > 0.02) piece(x, marks[other], to[j], before, after, size, gain * share, table, out)
       if (!j) fade(keep, to[j], -before)
       if (j === J - 1) fade(keep, to[j], after)
     }

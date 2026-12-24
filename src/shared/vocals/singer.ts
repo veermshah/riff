@@ -11,7 +11,7 @@
 
 import { biquad, Filter } from '../dsp/biquad'
 import { isVowel, type Phoneme, type Vowel } from './phonemes'
-import { detectPitch, hzToMidi, midiToHz, pitchAt, type PitchTrack } from './pitch'
+import { detectPitch, hzToMidi, midiToHz, pitchAt } from './pitch'
 import { findPulses, layOut } from './shift'
 
 export const VOICE_RATE = 24000
@@ -60,7 +60,7 @@ export interface SingingVoice {
   shift: number
   /** Cents either side. */
   vibrato: number
-  /** Straight from note to note, without slides or vibrato. */
+  /** A machine: straight from note to note, doubled an octave down. */
   robot?: boolean
 }
 
@@ -75,7 +75,7 @@ const SOUND: Record<Phoneme, string> = {
 }
 /** Where each sound is in the model's alphabet. */
 const TOKENS: Record<string, number> = {
-  $: 0, '.': 4, ' ': 16, A: 24, I: 25, O: 31, W: 39, Y: 41, b: 44, d: 46, f: 48, h: 50, i: 51, j: 52, k: 53, l: 54, m: 55, n: 56, p: 58, s: 61, t: 62, u: 63, v: 64, w: 65, z: 68,
+  $: 0, ',': 3, '.': 4, ' ': 16, A: 24, I: 25, O: 31, W: 39, Y: 41, b: 44, d: 46, f: 48, h: 50, i: 51, j: 52, k: 53, l: 54, m: 55, n: 56, p: 58, s: 61, t: 62, u: 63, v: 64, w: 65, z: 68,
   'ɑ': 69, 'æ': 72, 'ɔ': 76, 'ð': 81, 'ʤ': 82, 'ə': 83, 'ɛ': 86, 'ɜ': 87, 'ɡ': 92, 'ɪ': 102, 'ŋ': 112, 'θ': 119, 'ɹ': 123, 'ʃ': 131, 'ʧ': 133, 'ʊ': 135, 'ʌ': 138, 'ʒ': 147, 'ˈ': 156, 'ˌ': 157
 }
 
@@ -98,8 +98,9 @@ export function spell(phrase: ScoreSyllable[]): Token[] {
       put((s.stress === 1 ? 'ˈ' : s.stress === 2 ? 'ˌ' : '') + plain, k, true)
     })
   })
-  put('.', -1)
-  put('$', -1)
+  // Left to end there, the last word would trail off in a tired, creaky voice.
+  // It is followed by two more that are cut off again.
+  put(', ænd ðɛn.$', -1)
   return tokens
 }
 
@@ -157,14 +158,24 @@ export function melodyOf(phrase: ScoreSyllable[], voice: Pick<SingingVoice, 'shi
 
 /** Longest the model is asked to draw a vowel out, compared to speech. */
 const DRAWL = 1.3
+/** Shortest vowel, steps. */
+const LEAST = 4
+/** How loud an open vowel is on the model's scale. */
+const FULL = 8
 
 /** Steps for every token: speech, a little drawn out on long notes and hurried on short ones. */
 function pace(phrase: ScoreSyllable[], tokens: Token[], natural: Float32Array): number[] {
   const length = Array.from(natural, (d) => Math.max(1, d))
+  // The little words get a real vowel too: they have a note of their own.
+  phrase.forEach((_, k) => {
+    const vowel = tokens.flatMap((t, i) => (t.syllable === k && t.vowel ? [i] : []))
+    const short = LEAST / vowel.reduce((x, i) => x + length[i], 0)
+    if (short > 1) for (const i of vowel) length[i] *= short
+  })
   phrase.forEach((s, k) => {
     // From this vowel to the next, or to the end of the phrase.
     const a = tokens.findIndex((t) => t.syllable === k && t.vowel)
-    const b = k + 1 < phrase.length ? tokens.findIndex((t) => t.syllable === k + 1 && t.vowel) : tokens.length - 2
+    const b = k + 1 < phrase.length ? tokens.findIndex((t) => t.syllable === k + 1 && t.vowel) : tokens.findIndex((t, i) => i > a && t.syllable < 0)
     const room = ((k + 1 < phrase.length ? phrase[k + 1].notes[0].from : s.notes[s.notes.length - 1].to + 0.05) - s.notes[0].from) / STEP
     const all = length.slice(a, b).reduce((x, y) => x + y, 0)
     if (all > room) for (let i = a; i < b; i++) length[i] = Math.max(1, (length[i] * room) / all)
@@ -183,34 +194,34 @@ function pace(phrase: ScoreSyllable[], tokens: Token[], natural: Float32Array): 
   })
 }
 
-/** Where a vowel really begins: the moment the open part of the voice rises fastest near where the plan has it. */
-function openings(x: Float32Array, expected: number[]): number[] {
+/** How loud the open part of the voice is around a moment, in dB. Consonants are weak between 450 and 3400 Hz. */
+function openness(x: Float32Array): (t: number) => number {
   const y = new Float32Array(x)
   new Filter(biquad('highpass', 450, VOICE_RATE)).run(y)
   new Filter(biquad('lowpass', 3400, VOICE_RATE)).run(y)
   const HOP = 48
-  const n = Math.floor(y.length / HOP)
-  const loud = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    let s = 1e-7
-    for (let j = i * HOP; j < (i + 1) * HOP; j++) s += y[j] * y[j]
-    loud[i] = s
-  }
-  // Decibels over 10 ms either side of a moment.
-  const db = (i: number) => {
+  const total = new Float64Array(Math.floor(y.length / HOP) + 1)
+  for (let i = 1; i < total.length; i++) {
     let s = 0
-    for (let j = Math.max(0, i); j < Math.min(n, i + 5); j++) s += loud[j]
-    return 10 * Math.log10(s + 1e-7)
+    for (let j = (i - 1) * HOP; j < i * HOP; j++) s += y[j] * y[j]
+    total[i] = total[i - 1] + s
   }
-  return expected.map((t) => {
-    const mid = Math.round((t * VOICE_RATE) / HOP)
-    let best = mid, most = -Infinity
-    for (let i = mid - 30; i <= mid + 30; i++) {
-      const rise = db(i) - db(i - 5) - 0.012 * (i - mid) ** 2
-      if (rise > most) { most = rise; best = i }
-    }
-    return (best * HOP) / VOICE_RATE
-  })
+  // The 10 ms that start here.
+  return (t) => {
+    const i = Math.min(total.length - 6, Math.max(0, Math.round((t * VOICE_RATE) / HOP)))
+    return 10 * Math.log10((total[i + 5] - total[i]) / (5 * HOP) + 1e-9)
+  }
+}
+
+/** Where a vowel really begins: the moment the voice opens fastest, near where the plan has it. */
+function opening(open: (t: number) => number, expected: number): number {
+  let best = expected, most = -Infinity
+  for (let d = -0.05; d <= 0.05; d += 0.002) {
+    const after = open(expected + d)
+    const score = Math.min(20, after - open(expected + d - 0.01)) + 0.35 * after - 6000 * d * d
+    if (score > most) { most = score; best = expected + d }
+  }
+  return best
 }
 
 const GLIDES = new Set<Vowel>(['AW', 'AY', 'EY', 'OW', 'OY'])
@@ -244,41 +255,84 @@ export async function singPhrase(speaker: Speaker, phrase: ScoreSyllable[], voic
     const [u, v] = [begin[k], begin[k + 1] ?? finish]
     return t < a ? u + (t - a) : t > b ? v + (t - b) : u + ((t - a) * (v - u)) / (b - a)
   }
-  const f0 = Float32Array.from(plan.f0, (hz, i) => (hz > 40 ? midiToHz(plain(roughly(((i + 0.5) * STEP) / 2))) : hz))
-  const spoken = await speaker.speak(ids, voice.style, steps, f0, plan.energy)
+  const f0 = new Float32Array(plan.f0)
+  const energy = new Float32Array(plan.energy)
+  const last = closed[closed.length - 1]
+  tokens.forEach((t, i) => {
+    if (t.syllable < 0) return
+    for (let j = 2 * Math.round(starts[i] / STEP); j < 2 * Math.round(starts[i + 1] / STEP); j++) {
+      const at = ((j + 0.5) * STEP) / 2
+      f0[j] = midiToHz(plain(roughly(at)))
+      // Speech trails off at the end of a sentence. A held note must not.
+      if (at > planned[t.syllable] && at < Math.min(last, closed[t.syllable])) energy[j] = Math.max(FULL, energy[j])
+    }
+  })
+  const whole = await speaker.speak(ids, voice.style, steps, f0, energy)
+  const tail = tokens.findIndex((t, i) => i > 0 && t.syllable < 0)
+  const spoken = cut(whole, starts[tail] - 0.04, starts[tail + 2])
 
   // Find the vowels again in the sound itself, and hold the steady part of each until the next one is due.
+  const open = openness(spoken)
+  const opens = planned.map((t) => opening(open, t))
+  // What was asked for is what was sung; listening only tells where there is a voice at all.
   const track = detectPitch(spoken, VOICE_RATE, { minHz: 60, maxHz: 1100 })
-  const opens = openings(spoken, planned)
-  const holds = phrase.map((s, k) => {
+  track.f0.forEach((hz, i) => {
+    const t = track.offset + i * track.hop
+    const vowel = opens.some((o, k) => t > o + 0.01 && t < closed[k])
+    const asked = midiToHz(plain(roughly(t)))
+    if ((hz || vowel) && !(Math.abs(Math.log2(hz / asked)) < 0.08)) track.f0[i] = asked
+  })
+  const holds = phrase.map((s, k): [number, number] => {
     const vowel = s.phonemes.find(isVowel)
     const a = opens[k], b = Math.max(a + 0.04, Math.min(closed[k], (opens[k + 1] ?? Infinity) - 0.02))
-    const [p, q] = vowel && GLIDES.has(vowel) ? [0.2, 0.5] : [0.3, 0.7]
-    return voiced(track, a + (b - a) * p, a + (b - a) * q)
+    // Singers stay on the first half of "ay" and "oh", and close it at the end.
+    const [p, q] = vowel && GLIDES.has(vowel) ? [0.15, 0.5] : [0.25, 0.75]
+    // Within that, the stretch around its loudest moment.
+    let mid = a + (b - a) * p, top = -Infinity
+    for (let t = mid; t <= a + (b - a) * q; t += 0.004) {
+      const v = pitchAt(track, t) ? (open(t - 0.012) + open(t) + open(t + 0.012)) / 3 : -Infinity
+      if (v > top) { top = v; mid = t }
+    }
+    let lo = mid, hi = mid
+    const steady = (t: number) => t > a + 0.01 && t < b - 0.01 && pitchAt(track, t) > 0 && open(t) > top - 4
+    while (hi - lo < (b - a) * 0.45) {
+      const more = steady(lo - 0.004), on = steady(hi + 0.004)
+      if (more) lo -= 0.004
+      if (on) hi += 0.004
+      if (!more && !on) break
+    }
+    return [lo, Math.max(hi, lo + 0.012)]
   })
   const extra = phrase.map((_, k) => (k + 1 < phrase.length ? begin[k + 1] - begin[k] - (opens[k + 1] - opens[k]) : finish - begin[k] - (closed[k] - opens[k])))
   const from = begin[0] - opens[0]
   const time = timeMap(holds, extra, spoken.length / VOICE_RATE)
   const pulses = findPulses(spoken, VOICE_RATE, track)
-  const audio = layOut(spoken, VOICE_RATE, pulses, {
-    time,
+  const lay = (by: number, formant = 0) => layOut(spoken, VOICE_RATE, pulses, {
+    time, formant,
     shift: (source, at) => {
       const hz = pitchAt(track, source)
-      return hz ? sung(from + at) - hzToMidi(hz) : 0
+      return hz ? sung(from + at) - hzToMidi(hz) + by : 0
     }
   })
+  const audio = lay(0)
+  // The machine sings with its own shadow, an octave down.
+  if (voice.robot) lay(-12, -2).forEach((v, i) => { audio[i] = 0.8 * audio[i] + 0.55 * v })
   level(audio, begin.map((t, k) => [t - from, (begin[k + 1] ?? finish) - from]))
   return { from, audio }
 }
 
-/** The part of a stretch that has a steady voice, so that it can be held. */
-function voiced(track: PitchTrack, a: number, b: number): [number, number] {
-  const mid = (a + b) / 2
-  if (!pitchAt(track, mid)) return [a, b]
-  let lo = mid, hi = mid
-  while (lo - 0.003 > a && pitchAt(track, lo - 0.003)) lo -= 0.003
-  while (hi + 0.003 < b && pitchAt(track, hi + 0.003)) hi += 0.003
-  return [lo, hi]
+/** End the sound at its quietest moment between two times. */
+function cut(x: Float32Array, a: number, b: number): Float32Array {
+  const N = 240
+  let end = x.length, least = Infinity
+  for (let i = Math.round(a * VOICE_RATE); i < Math.min(x.length - N, b * VOICE_RATE); i += N / 2) {
+    let s = 0
+    for (let j = i; j < i + N; j++) s += x[j] * x[j]
+    if (s < least) { least = s; end = i + N }
+  }
+  const out = x.slice(0, end)
+  for (let i = 1; i <= N; i++) out[end - i] *= i / N
+  return out
 }
 
 /** Normal speed everywhere, except that each hold lasts `extra` seconds more (or less). */
