@@ -27,7 +27,7 @@ export function useTuning({ project, latest, edit, takes, flash }: { project: Pr
   /** What each take's sound was made with; undefined when that was never written down. */
   const madeWith = useRef(new Map<string, string | undefined>())
   const lost = useRef(new Set<string>())
-  const busy = useRef(false)
+  const running = useRef<Promise<void> | null>(null)
   const takesRef = useRef(takes)
   takesRef.current = takes
 
@@ -77,9 +77,7 @@ export function useTuning({ project, latest, edit, takes, flash }: { project: Pr
     return null
   }, [latest, remember])
 
-  const run = useCallback(async () => {
-    if (busy.current) return
-    busy.current = true
+  const catchUp = useCallback(async () => {
     try {
       for (let take = await next(); take; take = await next()) {
         const { id } = take
@@ -102,16 +100,22 @@ export function useTuning({ project, latest, edit, takes, flash }: { project: Pr
         }
       }
     } finally {
-      busy.current = false
+      running.current = null
       setWork({ text: '' })
     }
   }, [flash, latest, next, remember])
+  const run = useCallback(() => (running.current ??= catchUp()), [catchUp])
 
   useEffect(() => {
     if (!wanted.size) return
-    // Wait for sliders to settle.
-    const timer = window.setTimeout(() => void run(), 220)
-    return () => window.clearTimeout(timer)
+    // Wait for sliders to settle. Exports wait for this too.
+    let done = () => {}
+    takesRef.current.wait(new Promise<void>((resolve) => { done = resolve }))
+    const timer = window.setTimeout(() => void run().finally(done), 220)
+    return () => {
+      window.clearTimeout(timer)
+      done()
+    }
   }, [wanted, run])
 
   return { work, process }

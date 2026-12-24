@@ -43,7 +43,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
   const update = (patch: Partial<Lane>, record = true) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? { ...l, ...patch } : l)) }), record)
   const mapLane = (fn: (l: Lane) => Lane) => edit((p) => ({ ...p, lanes: p.lanes.map((l) => (l.id === lane.id ? fn(l) : l)) }))
   const take = lane.takes.find((t) => t.id === pickedTake) ?? lane.takes.find((t) => t.id === lane.clips[0]?.take) ?? lane.takes.at(-1)
-  const lost = lane.takes.some((t) => takes.missing.has(t.id))
+  const lost = lane.takes.some((t) => t.kind !== 'derived' && takes.missing.has(t.id))
 
   const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => {
     grid(g, project, px, h)

@@ -86,11 +86,11 @@ export function useVocals({ project, latest, edit, takes, canAskAi, flash }: Arg
       tune: lane?.takes.at(-1)?.tune ?? DEFAULT_TUNE
     }
     // The original is safe on disk before anything is done to it.
-    await putAudio(take.id, 'raw', raw)
+    const stored = await putAudio(take.id, 'raw', raw)
     const tuned = await tuning.process(take, raw)
     await takes.setTake(take.id, tuned.audio)
     await tuned.keep()
-    return { take, lane: addTake(take, opts) }
+    return { take, lane: addTake(take, opts), stored }
   }, [addTake, latest, takes, tuning.process])
 
   /** Sing syllables on the current Vocal melody, into a new take or over an old one. */

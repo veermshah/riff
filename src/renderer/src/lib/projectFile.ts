@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, unzip, zip } from 'fflate'
+import { strFromU8, strToU8, unzip, zip, type UnzipFileInfo } from 'fflate'
 import { audioIds, cloneProject, normalizeProject, type Project } from '@shared/project'
 import type { FileKind } from '@shared/ipc'
 import { getAudio, getExtra, putAudio, putExtra, type AudioKind } from './audioStore'
@@ -41,21 +41,45 @@ export async function packProject(p: Project): Promise<Uint8Array> {
   return new Promise((resolve, reject) => zip(files, { level: 1 }, (err, data) => (err ? reject(err) : resolve(data))))
 }
 
+const MB = 1024 * 1024
+/** The most a file may unpack to: hours of singing, but not enough to bring the app down. */
+const MAX_SONG = 32 * MB
+const MAX_AUDIO = 2048 * MB
+
+/** Take only the entries Riff knows out of a zip, up to a size. */
+function take(bytes: Uint8Array, wanted: (name: string) => boolean, limit: number): Promise<Record<string, Uint8Array>> {
+  let size = 0
+  const filter = (f: UnzipFileInfo) => {
+    if (!wanted(f.name)) return false
+    size += f.originalSize
+    return size <= limit
+  }
+  return new Promise((resolve, reject) => unzip(bytes, { filter }, (err, data) => {
+    if (size > limit) reject(new Error('That project file is too big for Riff to open.'))
+    else if (err) reject(new Error("That file is damaged or isn't a Riff project."))
+    else resolve(data)
+  }))
+}
+
+const parse = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(strFromU8(bytes))
+  } catch {
+    return null
+  }
+}
+
 /** Read a project file as a new song (its recordings are stored on the way). */
 export async function unpackProject(bytes: Uint8Array): Promise<Project> {
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b
-  const files = isZip
-    ? await new Promise<Record<string, Uint8Array>>((resolve, reject) => unzip(bytes, (err, data) => (err ? reject(err) : resolve(data))))
-    : { 'song.json': bytes }
-  if (!files['song.json']) throw new Error("That isn't a Riff project file.")
-  let raw: unknown
-  try {
-    raw = JSON.parse(strFromU8(files['song.json']))
-  } catch {
-    throw new Error("That file is damaged or isn't a Riff project.")
-  }
-  if (!raw || typeof raw !== 'object' || !('sections' in raw || 'tracks' in raw)) throw new Error("That isn't a Riff project file.")
+  const song = isZip ? (await take(bytes, (n) => n === 'song.json', MAX_SONG))['song.json'] : bytes
+  if (!song) throw new Error("That isn't a Riff project file.")
+  const raw = parse(song)
+  if (raw === null) throw new Error("That file is damaged or isn't a Riff project.")
+  if (typeof raw !== 'object' || !('sections' in raw || 'tracks' in raw)) throw new Error("That isn't a Riff project file.")
   const { project, takes } = cloneProject(normalizeProject(raw))
+  const known = new Set([...takes.keys()].flatMap((id) => [`audio/${id}.raw.f32`, `audio/${id}.out.f32`, `audio/${id}.score.json`]))
+  const files: Record<string, Uint8Array> = isZip ? await take(bytes, (n) => known.has(n), MAX_AUDIO) : {}
   for (const [from, to] of takes) {
     for (const kind of ['raw', 'out'] as AudioKind[]) {
       // Files from this computer without audio inside can still borrow the original recording.
@@ -64,7 +88,8 @@ export async function unpackProject(bytes: Uint8Array): Promise<Project> {
       if (a) await putAudio(to, kind, a)
     }
     const score = files[`audio/${from}.score.json`]
-    const value = score ? JSON.parse(strFromU8(score)) : await getExtra(from, 'score')
+    // Without its words a generated voice still plays; it just can't sing them again.
+    const value = score ? parse(score) : await getExtra(from, 'score')
     if (value) await putExtra(to, 'score', value)
   }
   return project

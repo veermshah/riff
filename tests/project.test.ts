@@ -204,6 +204,32 @@ describe('vocals follow their sections', () => {
     expect([p.title, p.lyrics, p.bpm, p.lanes[0].volume]).toEqual(['New', 'typed since', 120, 0.3])
     expect(adoptRewrite({ ...now, lanes: [] }, written).bpm).toBe(90)
   })
+  it('keeps what the musician did while a rewrite was being written', () => {
+    const given = song()
+    const written = normalizeProject({
+      ...given, title: 'New', bpm: 90, slots: [...given.slots, { id: '4', section: 'c' }],
+      sections: given.sections.map((s) => ({ ...s, notes: { keys: [note('A3', 0)], bass: [note('A1', 0)] } })),
+      parts: [...given.parts.filter((x) => x.id !== 'bass'), { id: 'new', name: 'Pad', instrument: 'pad' }]
+    })
+    // Meanwhile: a note drawn in the verse, the keys turned down, an instrument and a section added, and a bass line played.
+    const verse = given.sections[0]
+    let now: Project = {
+      ...given, title: 'Mine',
+      sections: [{ ...verse, notes: { ...verse.notes, keys: [note('C5', 8)], bass: [note('E2', 0)], lead: [note('G5', 0)] } }, given.sections[1]],
+      parts: [{ ...given.parts[0], volume: 0.2 }, given.parts[1], { ...given.parts[0], id: 'lead', name: 'Lead' }]
+    }
+    now = addSection(now, { ...newSection('Bridge', 2), id: 'b' }, 1)
+    const p = adoptRewrite(now, written, given)
+    expect([p.title, p.bpm]).toEqual(['Mine', 90])
+    expect(p.parts.map((x) => [x.id, x.id === 'keys' ? x.volume : 0])).toEqual([['keys', 0.2], ['new', 0], ['bass', 0], ['lead', 0]])
+    expect(p.sections[0].notes).toEqual({ keys: [note('C5', 8)], bass: [note('E2', 0)], lead: [note('G5', 0)] })
+    expect(p.sections[1].notes.keys).toEqual([note('A3', 0)])
+    expect(layout(p).map((l) => l.section.name)).toEqual(['Verse', 'Bridge', 'Chorus', 'Verse', 'Chorus'])
+    // An instrument deleted meanwhile stays deleted.
+    const without = adoptRewrite({ ...given, parts: given.parts.slice(1) }, written, given)
+    expect(without.parts.map((x) => x.id)).toEqual(['new'])
+    expect(without.sections[0].notes.keys).toBeUndefined()
+  })
   it('leaves a repeat silent', () => {
     expect(spans(repeatSlot(sung(), '2'))).toEqual([['a', 0, 48, 0], ['a', 64, 104, 6]])
   })

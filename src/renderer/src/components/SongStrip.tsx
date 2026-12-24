@@ -78,7 +78,8 @@ export function SongStrip({ project, player, barW, edit, playhead = true }: Prop
           className={`block ${section.kind}${slot.id === player.slot.slot.id ? ' on' : ''}${section.id === player.section.id ? ' same' : ''}${over === i ? ' drop' : ''}${over === i + 1 && i === player.placed.length - 1 ? ' drop-after' : ''}`}
           style={{ width: section.bars * barW }}
           title={`${section.name}, ${section.bars} ${section.bars === 1 ? 'bar' : 'bars'}. Drag to move.`}
-          draggable
+          draggable={!player.locked}
+          disabled={player.locked}
           onClick={() => player.select(slot.id)}
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move'
