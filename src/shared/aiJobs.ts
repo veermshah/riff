@@ -3,7 +3,9 @@
 
 import type { AiAuth } from './claude'
 import { writeLyrics } from './lyrics'
+import { planSong } from './planSong'
 import { normalizeProject } from './project'
+import { reviewSong } from './review'
 import { composeSong } from './songwriter'
 import { alignLyrics } from './vocals/score'
 import type { AiJob, AiJobs, AiProgress } from './ipc'
@@ -13,6 +15,8 @@ type Runner<J extends AiJob> = (ai: Parameters<typeof composeSong>[0], req: AiJo
 const RUN: { [J in AiJob]: Runner<J> } = {
   composeSong: (ai, req, stage) => composeSong(ai, { ...req, project: normalizeProject(req.project) }, stage),
   writeLyrics,
+  planSong,
+  reviewSong: (ai, req) => reviewSong(ai, { ...req, project: normalizeProject(req.project) }),
   alignLyrics
 }
 

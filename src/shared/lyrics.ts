@@ -1,4 +1,6 @@
 import { callJson, type AiContext } from './claude'
+import { notesBlock, quoteFrom, type NoteText } from './notes'
+import { ideaText, type SongIdea } from './planner'
 import type { Track } from './song'
 
 export interface LyricLine {
@@ -20,6 +22,9 @@ export interface LyricsRequest {
   /** When true, their lines must come back word for word. */
   keepMine: boolean
   song: SongFacts
+  /** The plan for the song and the notes it came from, when there are any. */
+  idea?: SongIdea
+  notes?: NoteText[]
 }
 
 /** What a co-writer needs to know about the music. */
@@ -55,9 +60,10 @@ const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /**
  * Trust but verify: a line only counts as "mine" if it really matches one of
- * the musician's lines, and we report any of their lines that went missing.
+ * the musician's lines or stands word for word in one of their notes, and we
+ * report any of their lines that went missing.
  */
-export function checkLyrics(sections: LyricSection[], original: string): { sections: LyricSection[]; missing: string[] } {
+export function checkLyrics(sections: LyricSection[], original: string, notes: NoteText[] = []): { sections: LyricSection[]; missing: string[] } {
   const mine = userLines(original)
   // normalised text -> the writer's original spellings still unclaimed
   const pool = new Map<string, string[]>()
@@ -70,6 +76,8 @@ export function checkLyrics(sections: LyricSection[], original: string): { secti
         const left = pool.get(norm(l.text))
         // Matched one of theirs: use their exact spelling, not the model's copy.
         if (left?.length) return { text: left.shift()!, mine: true }
+        const quote = quoteFrom(l.text, notes, undefined, 3)
+        if (quote) return { text: quote.text, mine: true }
         return { text: l.text.trim(), mine: false }
       })
   }))
@@ -126,13 +134,22 @@ export function songContext(song: SongFacts): string {
   return `Song: "${song.title}", ${song.bpm} bpm, ${song.key}${parts ? `, instruments: ${parts}` : ''}.`
 }
 
+/** The plan and the notes behind it, for a prompt. */
+export function ideaContext(idea: SongIdea | undefined, notes: NoteText[]): string {
+  return [
+    idea && `My plan for this song:\n${ideaText(idea)}\n\n`,
+    notes.length && `My notes for it. Draw on what is specific in them, and don't invent facts about my life that aren't there. A line you take from them word for word is mine:\n\n${notesBlock(notes).text}\n\n`
+  ].filter(Boolean).join('')
+}
+
 export async function writeLyrics(ai: AiContext, req: LyricsRequest): Promise<LyricsResult> {
+  const notes = (req.notes ?? []).filter((n) => n.text.trim())
   const keepRule = req.keepMine
     ? 'Keep every one of my lines exactly as written, in the same order, and mark them mine: true. Write new lines around them.'
     : 'You may revise my lines to improve them. Mark a line mine: true only if you left it exactly as I wrote it.'
   const content = `${songContext(req.song)}
 
-My lyrics so far:
+${ideaContext(req.idea, notes)}My lyrics so far:
 ${req.lyrics.trim() || '(nothing yet)'}
 
 What I want: ${req.instruction}
@@ -161,7 +178,7 @@ ${keepRule}`
         : []
     }
   })
-  const checked = checkLyrics(raw, req.lyrics)
+  const checked = checkLyrics(raw, req.lyrics, notes)
   return {
     ok: true,
     sections: checked.sections,
