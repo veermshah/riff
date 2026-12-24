@@ -138,8 +138,21 @@ async function renew() {
   const mine = state.user
   const now = await account.me().catch(() => mine)
   if (state.user !== mine || !mine) return
-  if (now?.id !== mine.id) return end()
+  if (!now) return end()
+  if (now.id !== mine.id) enter(now)
   void syncNow()
+}
+
+/** Somebody else signed in in another tab: carry on as them, like that tab. */
+async function follow() {
+  const mine = state.user
+  const now = await account.me().catch(() => undefined)
+  if (state.user !== mine) return
+  // Couldn't ask. The next try will find out.
+  if (now === undefined) return plan(RETRY[0])
+  if (!now) return end()
+  if (now.id !== mine?.id) enter(now)
+  again = true
 }
 
 // ---------------------------------------------------------------------------
@@ -149,6 +162,7 @@ async function renew() {
 const SAY: Record<SyncTrouble, string> = {
   offline: "You're offline, or your account can't be reached. Your songs are safe on this computer and sync when you're back.",
   'signed-out': "You've been signed out.",
+  switched: 'Somebody else is signed in now.',
   full: 'Your account is full. Delete songs you no longer need, then sync again.',
   server: 'Your account is having trouble right now. Riff keeps trying.',
   storage: "Riff can't store songs on this computer, so syncing stopped. Free up some space, then sync again.",
@@ -222,6 +236,7 @@ async function round() {
     // Never what was in a song, only what went wrong.
     if (!(err instanceof SyncError)) console.error('Syncing stopped:', err instanceof Error ? err.name : 'unknown')
     if (kind === 'signed-out') return end()
+    if (kind === 'switched') return follow()
     set({ syncing: false, problem: { kind, text: SAY[kind] } })
     plan(RETRY[Math.min(fails++, RETRY.length - 1)])
   }
@@ -235,7 +250,8 @@ async function round() {
 function guarded(user: AccountUser): Remote {
   const remote = remoteOf(account, user.id)
   const stillIn = async () => {
-    if ((await account.me())?.id !== user.id) throw new SyncError('signed-out')
+    const now = await account.me()
+    if (now?.id !== user.id) throw new SyncError(now ? 'switched' : 'signed-out')
   }
   return {
     ...remote,

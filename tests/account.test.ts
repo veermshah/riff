@@ -199,8 +199,9 @@ describe('two accounts on one computer', () => {
   it("never puts one person's songs in another's account", async () => {
     const d = desktop({ 'GET /songs': { body: [] }, 'POST /songs': { body: [{ revision: 1 }] } })
     d.setCookie(`${SESSION}=x`)
-    expect(await trouble(d.client.write('somebody-else', 'songs', 'x', null, { title: '', data: {} }))).toBe('signed-out')
-    expect(d.calls.map((c) => c.path)).toEqual(['/token'])
+    expect(await trouble(d.client.write('somebody-else', 'songs', 'x', null, { title: '', data: {} }))).toBe('switched')
+    // Asked once more, in case the pass was an old one, and never got near the songs.
+    expect(d.calls.map((c) => c.path)).toEqual(['/token', '/token'])
   })
 })
 

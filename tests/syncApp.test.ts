@@ -1,33 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Store } from '../src/renderer/src/lib/db'
 
 // The app's own storage and syncing, with the browser's database swapped for one in memory.
-const dbs = vi.hoisted(() => new Map<string, Map<string, unknown>>())
-vi.mock('../src/renderer/src/lib/db', () => ({
-  store: <T>(db: { name: string }, name: string): Store<T> => {
-    const all = () => {
-      const key = `${db.name}/${name}`
-      if (!dbs.has(key)) dbs.set(key, new Map())
-      return dbs.get(key) as Map<string, T>
-    }
-    const copy = <V>(v: V): V => structuredClone(v)
-    return {
-      get: async (k) => copy(all().get(k) ?? null),
-      put: async (k, v) => { all().set(k, copy(v)); return true },
-      delete: async (k) => { all().delete(k); return true },
-      keys: async () => [...all().keys()],
-      all: async () => copy([...all().values()]),
-      tryAll: async () => copy([...all().values()]),
-      change: async (k, to) => {
-        const next = to(copy(all().get(k) ?? null))
-        if (next === null) all().delete(k)
-        else if (next !== undefined) all().set(k, copy(next))
-        return true
-      }
-    }
-  }
-}))
+vi.mock('../src/renderer/src/lib/db', () => import('./helpers/memoryDb'))
 
+const { dbs } = await import('./helpers/memoryDb')
 const { accountClient, remoteOf } = await import('@shared/account')
 const { syncCollection } = await import('@shared/sync')
 const { newLane, normalizeProject } = await import('@shared/project')

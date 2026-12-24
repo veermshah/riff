@@ -37,7 +37,13 @@ export interface Parcel {
   data: Record<string, unknown>
 }
 
-export type SyncTrouble = 'offline' | 'signed-out' | 'too-big' | 'full' | 'server' | 'storage' | 'newer'
+export type SyncTrouble =
+  | 'offline' | 'signed-out' | 'too-big' | 'full' | 'server' | 'storage' | 'newer'
+  /** Somebody else is signed in now, as after changing accounts in another tab. */
+  | 'switched'
+
+/** Nothing more can be done in this round. */
+const ENDS: SyncTrouble[] = ['offline', 'signed-out', 'switched']
 
 export class SyncError extends Error {
   constructor(readonly kind: SyncTrouble, message: string = kind) {
@@ -226,7 +232,7 @@ export async function syncCollection<T>(c: Collection<T>, remote: Remote, scope:
         if (made) report.copies.push(made)
       } catch (err) {
         if (!(err instanceof SyncError)) throw err
-        if (err.kind === 'offline' || err.kind === 'signed-out') {
+        if (ENDS.includes(err.kind)) {
           work.length = 0
           throw err
         }
