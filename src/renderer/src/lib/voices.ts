@@ -90,7 +90,8 @@ function sampledKit(def: KitDef, out: Tone.ToneAudioNode): { trigger: Voice['tri
       // context is already back to the live one when these callbacks run.
       const src = new Tone.ToneBufferSource({ url: buffer, context: out.context }).connect(out)
       src.fadeOut = 0.02
-      src.onended = () => { live.delete(src); src.dispose() }
+      // A render that sets everything up beforehand must not lose sounds it has yet to make.
+      src.onended = () => { live.delete(src); if (!out.context.isOffline) src.dispose() }
       live.add(src)
       src.start(time, 0, undefined, note.velocity * (KIT_MIX[sound] ?? 0.7))
       if (sound === 'openhat') open = src

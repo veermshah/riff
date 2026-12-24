@@ -15,12 +15,21 @@ export interface ChannelMix {
   /** Effect sends, 0..1 */
   reverb: number
   delay: number
+  /** Louder or quieter before anything else, dB. For takes that were recorded too softly. */
+  gain: number
+  /** Noise gate: 0 (off) to 1 (only loud singing gets through) */
+  gate: number
+  /** De-esser: 0 (off) to 1 (strong) */
+  deess: number
+  /** Low-pass corner in Hz; 0 is off. */
+  highCut: number
 }
 
-export const FLAT: ChannelMix = { pan: 0, lowCut: 0, low: 0, mid: 0, high: 0, comp: 0, reverb: 0, delay: 0 }
+export const FLAT: ChannelMix = { pan: 0, lowCut: 0, low: 0, mid: 0, high: 0, comp: 0, reverb: 0, delay: 0, gain: 0, gate: 0, deess: 0, highCut: 0 }
 
 const LIMITS: Record<keyof ChannelMix, [number, number]> = {
-  pan: [-1, 1], lowCut: [0, 400], low: [-15, 15], mid: [-15, 15], high: [-15, 15], comp: [0, 1], reverb: [0, 1], delay: [0, 1]
+  pan: [-1, 1], lowCut: [0, 400], low: [-15, 15], mid: [-15, 15], high: [-15, 15], comp: [0, 1], reverb: [0, 1], delay: [0, 1],
+  gain: [-12, 24], gate: [0, 1], deess: [0, 1], highCut: [0, 20000]
 }
 
 export function normalizeMix(raw: unknown): Partial<ChannelMix> | undefined {

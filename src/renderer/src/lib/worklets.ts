@@ -1,6 +1,7 @@
 import * as Tone from 'tone'
 import captureUrl from '../worklets/capture?worker&url'
 import compressorUrl from '../worklets/compressor?worker&url'
+import masterUrl from '../worklets/master?worker&url'
 
 // Code that runs on the audio thread. The files are served next to the app
 // because the page's security policy only runs scripts from there.
@@ -14,7 +15,7 @@ export function nativeOf(ctx: Tone.BaseContext): BaseAudioContext {
   return raw._nativeContext ?? raw
 }
 
-const FILES = { capture: captureUrl, compressor: compressorUrl }
+const FILES = { capture: captureUrl, compressor: compressorUrl, master: masterUrl }
 const added = new WeakMap<object, Map<string, Promise<void>>>()
 
 /** Make a processor available on a context (once per context). */

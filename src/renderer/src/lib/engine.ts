@@ -5,6 +5,7 @@ import { stepSeconds } from '@shared/project'
 import { LiveNotes } from '@shared/liveNotes'
 import { Board } from './board'
 import { playClip } from './audio'
+import { Output } from './output'
 import { loadInstrument } from './samples'
 import { Sequencer, type Range } from './sequencer'
 import { auditionPhrase, makeVoice, type Voice } from './voices'
@@ -35,6 +36,7 @@ export class Engine {
   private monitor = new Tone.Gain(1)
   // Not read from Tone's global: an export swaps that for its own while it sets up.
   private context = Tone.getContext() as Tone.Context
+  readonly output = new Output(this.context)
   private auditioner: { id: string; voice: Voice } | null = null
   private listeners = new Set<() => void>()
   /** What each lane last played, to spot changes made under a playing song. */
@@ -57,9 +59,8 @@ export class Engine {
   })
 
   constructor() {
-    const limiter = new Tone.Limiter(-1).toDestination()
-    this.board.master.chain(this.monitor, limiter)
-    this.clicker.chain(this.clicks, limiter)
+    this.board.master.chain(this.monitor, this.output.song)
+    this.clicker.chain(this.clicks, this.output.direct)
     this.context.on('tick', this.tick)
   }
 
@@ -108,8 +109,10 @@ export class Engine {
 
   // -- Transport --------------------------------------------------------------
 
-  /** Browsers' own limiter looks 6 ms ahead, so everything is heard that much late. */
-  readonly delay = 0.006
+  /** The limiter looks a little ahead, so everything is heard that much late. */
+  get delay() {
+    return this.output.delay
+  }
 
   get sampleRate() {
     return this.context.sampleRate
@@ -312,6 +315,7 @@ export class Engine {
     this.auditioner?.voice.dispose()
     this.board.dispose()
     this.monitor.dispose()
+    this.output.dispose()
     this.clicker.dispose()
     this.clicks.dispose()
   }
