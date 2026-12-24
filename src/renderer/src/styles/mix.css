@@ -1,0 +1,10 @@
+/* The Export menu */
+.export-menu { width: 330px; }
+.export-song { display: flex; flex-direction: column; gap: 9px; padding: 6px 10px 8px; }
+.export-song p { margin: 0; font-size: 13px; color: var(--soft); min-height: 2.8em; }
+.export-song .seg button { flex: 1; padding-inline: 4px; }
+.menu .export-song .seg button { align-items: center; border-radius: 0; }
+.menu .export-song .seg button + button { border-left: 1.5px solid var(--ink); }
+.menu .export-song button.primary { align-items: center; align-self: stretch; border: 1.5px solid var(--ink); }
+.status .link { padding: 0 0 0 4px; }
+@media (max-width: 760px) { .export-menu { width: auto; } }
