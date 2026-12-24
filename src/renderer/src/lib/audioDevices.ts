@@ -25,6 +25,8 @@ export interface AudioPrefs {
   musicVolume: number
   /** Hear yourself through Riff while recording. */
   monitor: boolean
+  /** Tune what you hear of yourself. The recording stays clean. */
+  tuneMonitor: boolean
   voiceVolume: number
   /** Measured round trip in seconds, by device pair and settings. */
   latency: Record<string, number>
@@ -32,7 +34,7 @@ export interface AudioPrefs {
 
 export const DEFAULT_PREFS: AudioPrefs = {
   input: '', output: '', channel: 0, listening: 'headphones', sampleRate: 0, buffer: 'interactive',
-  countIn: 1, click: false, clickVolume: 0.5, musicVolume: 0.8, monitor: false, voiceVolume: 0.8, latency: {}
+  countIn: 1, click: false, clickVolume: 0.5, musicVolume: 0.8, monitor: false, tuneMonitor: false, voiceVolume: 0.8, latency: {}
 }
 
 const KEY = 'riff.audio.v1'
@@ -58,6 +60,7 @@ export function loadPrefs(): AudioPrefs {
     clickVolume: share(raw.clickVolume, d.clickVolume),
     musicVolume: share(raw.musicVolume, d.musicVolume),
     monitor: raw.monitor === true,
+    tuneMonitor: raw.tuneMonitor === true,
     voiceVolume: share(raw.voiceVolume, d.voiceVolume),
     latency: Object.fromEntries(Object.entries(raw.latency ?? {}).filter(([, v]) => typeof v === 'number' && v >= 0 && v < 2))
   }

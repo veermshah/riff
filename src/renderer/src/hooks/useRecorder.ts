@@ -4,8 +4,11 @@ import { STEPS_PER_BAR } from '@shared/song'
 import { peak } from '@shared/dsp/level'
 import { latencyKey, nativeContext, reportedLatency, type AudioPrefs } from '../lib/audioDevices'
 import type { StoredAudio } from '../lib/audio'
-import { Mic, type Chunk } from '../lib/mic'
+import { getAudio } from '../lib/audioStore'
+import { takeIsSaved } from '../lib/library'
+import { Mic, MicMovedOn, type Chunk } from '../lib/mic'
 import type { Range } from '../lib/sequencer'
+import { melodyOnClock } from '../lib/liveMelody'
 import { recoverDraft, Tape, TakeWriter } from '../lib/takeWriter'
 import type { Player } from './usePlayer'
 import type { Vocals } from './useVocals'
@@ -23,7 +26,12 @@ interface Args {
   vocals: Vocals
   flash: (msg: string) => void
   onDevices: () => void
+  /** Resolves to false when another window is working on this song. */
+  hold: () => Promise<boolean>
 }
+
+// Through speakers, hearing yourself would howl.
+const monitorLevel = (p: AudioPrefs) => (p.monitor && p.listening === 'headphones' ? p.voiceVolume : 0)
 
 interface Session {
   lane?: string
@@ -47,7 +55,7 @@ interface Session {
 }
 
 /** Recording your voice against the song. */
-export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }: Args) {
+export function useRecorder({ latest, player, prefs, vocals, flash, onDevices, hold }: Args) {
   const [phase, setPhase] = useState<RecPhase>('idle')
   const [beat, setBeat] = useState(0)
   const [takes, setTakes] = useState(0)
@@ -57,8 +65,21 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
   const session = useRef<Session | null>(null)
   /** Loudest sample since the meter last looked. */
   const level = useRef(0)
-  const args = useRef({ player, prefs, vocals })
-  args.current = { player, prefs, vocals }
+  const args = useRef({ player, prefs, vocals, phase })
+  args.current = { player, prefs, vocals, phase }
+  const open = useRef(true)
+
+  // Nothing may move the song while you sing to it.
+  const busy = phase !== 'idle'
+  const { setLocked } = player
+  useEffect(() => setLocked(busy), [busy, setLocked])
+  const waiting = useRef<(() => void)[]>([])
+  useEffect(() => { if (!busy) waiting.current.splice(0).forEach((go) => go()) }, [busy])
+  /** Resolves once nothing is being recorded. */
+  const whenIdle = useCallback(() => new Promise<void>((go) => {
+    if (args.current.phase === 'idle') go()
+    else waiting.current.push(go)
+  }), [])
 
   const getMic = useCallback(() => (mic.current ??= new Mic()), [])
 
@@ -77,6 +98,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
       m.close()
     }
     await m.open(args.current.prefs)
+    m.setMonitor(monitorLevel(args.current.prefs))
     setMicOn(true)
     onDevices()
     return m
@@ -92,18 +114,28 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
   // Other device settings mean opening it again.
   const micKey = [prefs.input, prefs.listening, prefs.sampleRate, prefs.buffer].join('|')
   useEffect(() => {
-    if (mic.current?.isOpen && !session.current) void openMic().catch((err: Error) => { closeMic(); setError(err.message) })
+    if (mic.current?.active && !session.current) void openMic().catch((err: Error) => {
+      if (err instanceof MicMovedOn) return
+      closeMic()
+      setError(err.message)
+    })
   }, [micKey, player.engine, openMic, closeMic])
   useEffect(() => mic.current?.setChannel(prefs.channel), [prefs.channel])
+  useEffect(() => mic.current?.setMonitor(monitorLevel(prefs)), [prefs])
   useEffect(() => {
-    // Through speakers this would howl.
-    mic.current?.setMonitor(prefs.monitor && prefs.listening === 'headphones' ? prefs.voiceVolume : 0)
-  }, [prefs.monitor, prefs.voiceVolume, prefs.listening, micOn])
-  useEffect(() => () => {
-    window.clearInterval(session.current?.timer)
-    session.current = null
-    mic.current?.close()
+    open.current = true
+    return () => {
+      open.current = false
+      window.clearInterval(session.current?.timer)
+      session.current = null
+      mic.current?.close()
+      waiting.current.splice(0).forEach((go) => go())
+    }
   }, [])
+
+  /** The safety copy can go once the song on disk has the take. */
+  const letGo = (id: string, forget: () => Promise<void>) =>
+    void takeIsSaved(latest.current.id, id, () => open.current).then((ok) => { if (ok) void forget() })
 
   const hear = (s: Session, c: Chunk) => {
     s.tape.add(c)
@@ -150,7 +182,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
       // The pass before keeps quiet while the next one is sung.
       if (session.current === s) args.current.player.setReplacing({ lane: kept.lane, range: s.range })
       setTakes((n) => n + 1)
-      await writer?.finish()
+      if (writer && kept.stored) letGo(id, () => writer.finish())
     }).catch((err) => setError(err instanceof Error ? err.message : String(err)))
   }
 
@@ -161,6 +193,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
     window.clearInterval(s.timer)
     const { player } = args.current
     player.stop()
+    getMic().setMelody(null)
     player.setReplacing(null)
     player.engine?.setMusicVolume(1)
     const sungTo = s.sung + s.pass * s.seconds
@@ -183,9 +216,10 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
     player.stop()
     let m: Mic
     try {
+      if (!(await hold())) throw new Error('This song is open in another window. Choose “Use it here” at the top first.')
       m = getMic().isOpen ? getMic() : await openMic()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      if (!(err instanceof MicMovedOn)) setError(err instanceof Error ? err.message : String(err))
       setPhase('idle')
       return
     }
@@ -212,6 +246,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
       timer: 0, saving: Promise.resolve()
     }
     session.current = s
+    m.setMelody(melodyOnClock(latest.current, opts, sung, m.sampleRate))
     startWriter(s)
     setPhase('countin')
     const beatSec = stepSec * 4
@@ -257,16 +292,23 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices }:
   useEffect(() => {
     if (recovered.current) return
     recovered.current = true
-    void recoverDraft(latest.current.id).then(async (found) => {
-      if (!found) return
+    void (async () => {
+      // If another window has this song, that is where it is being recorded.
+      if (!(await hold())) return
+      const found = await recoverDraft(latest.current.id)
+      if (!found || !open.current) return
       const { draft, audio, done } = found
-      await args.current.vocals.keepRecording(audio, draft.start, { id: draft.id, lane: draft.lane, range: draft.range })
-      await done()
+      const known = latest.current.lanes.some((l) => l.takes.some((t) => t.id === draft.id))
+      if (known && (await getAudio(draft.id, 'raw'))) return void done()
+      flash('Bringing back a recording that was cut off last time…')
+      const kept = await args.current.vocals.keepRecording(audio, draft.start, { id: draft.id, lane: draft.lane, range: draft.range })
+      if (kept.stored) letGo(draft.id, done)
       flash('A recording that was cut off last time has been saved as a take.')
-    })
-  }, [flash, latest])
+    })().catch((err) => setError(`A recording that was cut off last time could not be brought back yet. ${err instanceof Error ? err.message : ''}`))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flash, hold, latest])
 
-  return { phase, beat, takes, error, setError, micOn, openMic, closeMic, level, mic: getMic, start, stop, cancel, busy: phase !== 'idle' }
+  return { phase, beat, takes, error, setError, micOn, openMic, closeMic, level, mic: getMic, start, stop, cancel, busy, whenIdle }
 }
 
 export type Recorder = ReturnType<typeof useRecorder>

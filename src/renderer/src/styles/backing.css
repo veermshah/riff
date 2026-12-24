@@ -1,0 +1,42 @@
+.backing { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1.5px dashed var(--hair); }
+.backing-bar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; min-height: 34px; }
+.backing-open { flex-shrink: 0; }
+.backing-hint, .backing-note { color: var(--soft); }
+.backing p { margin: 0; max-width: 78ch; }
+.backing .link { padding: 0; }
+.backing a { color: inherit; font-weight: 700; text-underline-offset: 3px; }
+.backing a:focus-visible, .backing summary:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.backing-work { flex: 1 1 300px; min-width: 0; }
+.backing-time { color: var(--soft); white-space: nowrap; }
+.backing-trouble { padding: 8px 12px; border: 1.5px solid var(--ink); border-left-width: 7px; border-radius: 7px; }
+.backing-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.backing-versions:empty { display: none; }
+.backing-versions p { flex: 1 1 100%; }
+.backing-group { display: flex; align-items: center; gap: 9px; }
+.backing-body, .backing-form, .backing-setup { display: flex; flex-direction: column; gap: 12px; }
+.backing-body { padding-top: 4px; }
+.backing-setup ol { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 8px; max-width: 78ch; }
+.backing-setup .fold { max-width: 78ch; }
+.backing-setup .fold ol { margin: 10px 0; }
+.backing-setup .fold input { flex: 1 1 220px; min-width: 0; }
+.backing-setup .error-text { color: inherit; padding: 8px 12px; border: 1.5px solid var(--ink); border-left-width: 7px; border-radius: 7px; }
+.backing-path { overflow-wrap: anywhere; }
+.backing-code { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.backing-code code { flex: 1; min-width: 0; padding: 6px 9px; background: var(--tint); border-radius: 6px; overflow-wrap: anywhere; }
+.backing-form { padding-top: 12px; border-top: 1px dashed var(--hair); }
+.backing-style, .backing-follow { display: flex; flex-direction: column; gap: 5px; max-width: 640px; font-weight: 700; }
+.backing-style input { width: 100%; font-weight: 400; }
+.backing-follow span { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+.backing-follow input { flex: 1; min-width: 0; }
+.backing-band { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: none; }
+.backing-band legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; font-weight: 700; }
+.backing-again { padding-top: 12px; border-top: 1px dashed var(--hair); }
+
+@media (max-width: 760px) {
+  .backing-open { width: 100%; }
+  .backing .seg { width: 100%; }
+  .backing .seg button { padding-left: 6px; padding-right: 6px; line-height: 1.15; }
+  .backing-group { width: 100%; }
+  .backing-group > span { flex-shrink: 0; }
+  .backing-code { flex-direction: column; }
+}

@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react'
-import { applyLoop, loopOf, type Project } from '@shared/project'
+import { applyLoop, loopOf, MAX_PARTS, type Project } from '@shared/project'
 import { newId, type Song, type Track } from '@shared/song'
 import type { Edit } from '../hooks/useProject'
 import type { Player } from '../hooks/usePlayer'
@@ -66,6 +66,8 @@ export function ArrangeTab({ project, player, edit, selected, onSelect, onWriteS
           ))}
           <button
             className="add-track"
+            disabled={loop.tracks.length >= MAX_PARTS}
+            title={loop.tracks.length >= MAX_PARTS ? `A song can have ${MAX_PARTS} instruments. Delete one to add another.` : undefined}
             onClick={() => {
               const t = newPart(`Track ${loop.tracks.length + 1}`)
               change((s) => ({ ...s, tracks: [...s.tracks, t] }))
