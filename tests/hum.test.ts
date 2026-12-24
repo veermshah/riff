@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { heardNotes, humToMelody, melodyOf, tuningOf, type HeardNote } from '@shared/hum'
+import { addMelody, heardNotes, humToMelody, melodyOf, tuningOf, type HeardNote } from '@shared/hum'
+import { emptyProject, layout, normalizeProject } from '@shared/project'
 import { pitchToMidi } from '@shared/song'
 import { MAN, WOMAN, sing, type TestNote } from './helpers/voice'
 
@@ -73,5 +74,20 @@ describe('hum to melody', () => {
   it('measures tuning around the circle', () => {
     expect(tuningOf([60.45, 62.55, 64.5])).toBeCloseTo(0.5, 1)
     expect(tuningOf([59.7, 61.7])).toBeCloseTo(-0.3, 5)
+  })
+
+  it('becomes a part of the section, which grows only while it is empty', () => {
+    const p = emptyProject()
+    const melody = melodyOf(heard([[0, 4], [90, 100]]), { ...opts, steps: 256, onBeat: true })
+    const one = addMelody(p, p.sections[0].id, melody, 'part')!
+    expect(one.project.sections[0].bars).toBe(7)
+    expect(one.project.parts[0]).toMatchObject({ name: 'My melody', locked: true })
+    expect(normalizeProject(one.project)).toEqual(one.project)
+    // Now it has notes, so the next one has to fit, and a guide melody is replaced, not doubled.
+    const long = melodyOf(heard([[0, 4], [120, 130]]), { ...opts, steps: 256, onBeat: true })
+    const two = addMelody(addMelody(one.project, p.sections[0].id, long, 'vocal')!.project, p.sections[0].id, melody, 'vocal')!
+    expect(layout(two.project)[0].section.bars).toBe(7)
+    expect(two.project.parts.map((x) => x.name)).toEqual(['My melody', 'Vocal'])
+    expect(two.project.sections[0].notes[two.part]).toHaveLength(2)
   })
 })

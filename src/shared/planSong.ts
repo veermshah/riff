@@ -126,13 +126,14 @@ const THIN = 30
 
 /** Believe nothing: quotes must stand in the notes, and what doesn't is no longer called a quote. */
 export function normalizeDraft(raw: Record<string, unknown>, notes: NoteText[], idOf: (name: unknown) => string | undefined): PlanDraft {
-  const options = (v: unknown, max: number): IdeaOption[] => {
+  const options = (v: unknown, max: number, title = false): IdeaOption[] => {
     const out: IdeaOption[] = []
     for (const r of list(v, 8)) {
       const words = text(r.text, max).replace(/^["“](.*)["”]$/, '$1')
       if (!words || out.some((o) => o.text.toLowerCase() === words.toLowerCase())) continue
       const mine = quoteFrom(words, notes, idOf(r.note))
-      out.push(mine ? { text: mine.text, note: mine.note } : { text: words })
+      // Titles may have their own capitals; a hook is sung the way it was written.
+      out.push(mine ? { text: title ? words : mine.text, note: mine.note } : { text: words })
     }
     return out.slice(0, 5)
   }
@@ -154,7 +155,7 @@ export function normalizeDraft(raw: Record<string, unknown>, notes: NoteText[], 
   }))
   return {
     message: text(raw.message, 600), theme: text(raw.theme, 1000), pointOfView: text(raw.pointOfView, 300), mood: text(raw.mood, 300),
-    titles: options(raw.titles, 80), hooks: options(raw.hooks, 300), sections: numberVerses(sections), sources,
+    titles: options(raw.titles, 80, true), hooks: options(raw.hooks, 300), sections: numberVerses(sections), sources,
     questions: (Array.isArray(raw.questions) ? raw.questions : []).map((q) => text(q, 200)).filter(Boolean).slice(0, 2)
   }
 }

@@ -5,6 +5,7 @@ import type { ComposeSongRequest, ComposeSongResult } from '@shared/songwriter'
 import { adoptRewrite, type Project } from '@shared/project'
 import { api } from '../lib/api'
 import { loadSong, saveSong } from '../lib/library'
+import { notesOf } from '../lib/notebook'
 import type { Edit, Turn } from './useProject'
 
 export const progressText = (p: AiProgress | null, fallback = 'Writing') =>
@@ -94,7 +95,7 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
     setTurns((t) => [...t, { role: 'user', text: prompt }])
     setBusy(true)
     const given = latest.current
-    const job = api.ai('composeSong', { prompt, project: given, history, ...ask })
+    const job = notesOf(given.idea).then((notes) => api.ai('composeSong', { prompt, project: given, history, notes, ...ask }))
       .catch((err): ComposeSongResult => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
       .then(async (res) => {
         if (jobs.get(given.id) === job) jobs.delete(given.id)

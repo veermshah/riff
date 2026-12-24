@@ -5,8 +5,9 @@ import { findNotes } from './vocals/notes'
 import { detectPitch } from './vocals/pitch'
 import { nearestInScale } from './vocals/scale'
 import { parseKey, type Scale } from './theory'
-import { STEPS_PER_BAR, clamp, midiToPitch, type Note } from './song'
-import { stepSeconds } from './project'
+import { STEPS_PER_BAR, clamp, midiToPitch, newId, type Note } from './song'
+import { MAX_BARS, MAX_PARTS, nextName, stepSeconds, updateSection, type Part, type Project } from './project'
+import { isMelodyPart } from './vocals/tune'
 
 export interface HeardNote {
   /** Seconds from the start of the audio. */
@@ -132,3 +133,33 @@ export function melodyOf(heard: HeardNote[], o: MelodyOptions): Melody {
 }
 
 export const humToMelody = (samples: Float32Array, sampleRate: number, o: MelodyOptions) => melodyOf(heardNotes(samples, sampleRate), o)
+
+/** Bars a hum may take: a section that is still empty grows to fit. */
+export const roomFor = (p: Project, sectionId: string) => {
+  const s = p.sections.find((x) => x.id === sectionId)
+  return !s ? 0 : Object.values(s.notes).some((n) => n.length) || p.lanes.some((l) => l.clips.length) ? s.bars : MAX_BARS
+}
+
+/** Put a melody into a section, as an instrument or as the tune to sing. Null when the band is full. */
+export function addMelody(p: Project, sectionId: string, melody: Melody, as: 'part' | 'vocal'): { project: Project; part: string } | null {
+  const section = p.sections.find((s) => s.id === sectionId)
+  if (!section) return null
+  const guide = as === 'vocal' ? p.parts.find(isMelodyPart) : undefined
+  if (!guide && p.parts.length >= MAX_PARTS) return null
+  const names = p.parts.map((x) => x.name)
+  // It is the musician's own idea, so the AI writes around it and leaves it alone.
+  const part: Part = guide ? { ...guide, muted: false, locked: true } : {
+    id: newId(), name: as === 'vocal' ? 'Vocal' : names.includes('My melody') ? nextName('My melody', names) : 'My melody',
+    instrument: as === 'vocal' ? 'lead' : 'keys', volume: 0.8, muted: false, locked: true
+  }
+  const bars = Math.max(section.bars, Math.min(roomFor(p, sectionId), melody.bars))
+  const grown = bars > section.bars ? updateSection(p, sectionId, { bars }) : p
+  const notes = melody.notes.filter((n) => n.start < bars * STEPS_PER_BAR).map((n) => ({ ...n, length: Math.min(n.length, bars * STEPS_PER_BAR - n.start) }))
+  return {
+    part: part.id,
+    project: {
+      ...grown, parts: guide ? grown.parts.map((x) => (x.id === guide.id ? part : x)) : [...grown.parts, part],
+      sections: grown.sections.map((s) => (s.id === sectionId ? { ...s, notes: { ...s.notes, [part.id]: notes } } : s))
+    }
+  }
+}

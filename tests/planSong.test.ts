@@ -47,7 +47,7 @@ describe('planSong', () => {
     if (!res.ok) throw new Error(res.error)
     const { plan } = res
     // The words are theirs only where they really stand in a note, whichever note the model named.
-    expect(plan.titles).toEqual([{ text: 'kitchen radio', note: 'bbb' }, { text: 'louder each night', note: 'bbb' }, { text: 'Static' }])
+    expect(plan.titles).toEqual([{ text: 'Kitchen Radio', note: 'bbb' }, { text: 'Louder Each Night', note: 'bbb' }, { text: 'Static' }])
     expect(plan.hooks).toEqual([{ text: 'I just sang over it', note: 'bbb' }, { text: 'I sang right over it' }])
     expect(plan.sources).toEqual([{ text: 'The driver knew my name', note: 'aaa', use: 'verse 2' }])
     expect(plan.questions).toHaveLength(2)
