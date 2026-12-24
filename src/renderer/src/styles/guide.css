@@ -10,3 +10,5 @@
 .guide-load progress::-moz-progress-bar { background: var(--pink); }
 .guide-note .link { padding: 0; font-weight: 400; }
 .sheet .guide button.link:hover:not(:disabled) { color: var(--yellow); }
+/* Red ink can't be read on the blue plate. */
+.sheet .guide .error-text { color: var(--yellow); font-weight: 700; }

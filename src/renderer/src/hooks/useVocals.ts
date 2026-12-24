@@ -131,9 +131,10 @@ export function useVocals({ project, latest, edit, takes, flash }: Args) {
       return true
     } catch (err) {
       if (signal.aborted || err instanceof Stopped) return false
-      const why = err instanceof Error ? err.message : String(err)
-      if (synthetic) flash(why)
-      else setProblem(`The voice could not sing on this computer. ${why}`)
+      console.error(err)
+      const sorry = 'The voice could not sing on this computer. Close other apps to free up memory, then try again.'
+      if (synthetic) flash(sorry)
+      else setProblem(sorry)
       return false
     } finally {
       if (stopper.current?.signal === signal) setWork({ text: '' })
