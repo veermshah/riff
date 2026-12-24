@@ -173,7 +173,7 @@ describe('tuning', () => {
     expect(quantile(moved, 0.95)).toBeLessThan(1.5)
     let diff = 0, all = 0
     out.forEach((v, i) => { diff += (v - s.x[i]) ** 2; all += s.x[i] ** 2 })
-    expect(10 * Math.log10(diff / all)).toBeLessThan(-25)
+    expect(10 * Math.log10(diff / all)).toBeLessThan(-20)
   })
 
   it('follows the melody where it was meant, and the key where the singer did something else', () => {

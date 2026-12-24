@@ -98,7 +98,7 @@ export function LaneRow({ project, lane, player, barW, takes, vocals, edit, sele
               onDelete={() => mapLane((l) => deleteTake(l, t.id))}
             />
           ))}
-          {take?.kind === 'recorded' && <TuneControls project={project} take={take} busy={vocals.work.take === take.id} onTune={(tune) => vocals.retune(take.id, tune)} />}
+          {take?.kind === 'recorded' && <TuneControls project={project} take={take} busy={vocals.work.take === take.id} onTune={(tune) => vocals.retune(take.id, { tune })} />}
           {take?.kind === 'generated' && (
             <div className="vocal-settings">
               <span>Voice</span>

@@ -8,7 +8,7 @@
 // 4. Lay the sound out again at the new pitch (shift.ts).
 
 import { fullTune, pitchToMidi, type FullTune, type Note, type Song, type TuneSettings } from '../song'
-import { flatten, guideFor, stepSeconds, type Clip, type GuideNote, type Project, type Take } from '../project'
+import type { GuideNote } from '../project'
 import { parseKey, type Scale } from '../theory'
 import { editedNotes, type EditedNote, type TakeEdits } from './edits'
 import { findNotes, frameAt, type Singing } from './notes'
@@ -31,10 +31,6 @@ export const isMelodyPart = (t: { name: string }) => MELODY_NAMES.test(t.name.tr
 export function vocalMelody(song: Song): Note[] {
   const t = song.tracks.find(isMelodyPart)
   return t ? t.notes.filter((n) => pitchToMidi(n.pitch) !== null) : []
-}
-
-export function tuneContext(p: Project, take: Take, clips: Clip[], sampleRate: number): TuneContext {
-  return { sampleRate, key: p.key, guide: guideFor(p, take, vocalMelody(flatten(p)), clips), early: stepSeconds(p.bpm) }
 }
 
 export const TUNE_PRESETS = {

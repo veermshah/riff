@@ -75,7 +75,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [showAudio, setShowAudio] = useState(false)
   const [working, setWorking] = useState('')
 
-  const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
+  const vocals = useVocals({ project, latest, edit, takes, canAskAi: settings.hasApiKey, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
 
