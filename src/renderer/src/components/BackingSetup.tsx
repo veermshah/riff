@@ -20,8 +20,8 @@ function fitness({ system, graphics }: Computer): string {
   const need = 'It needs one with at least 4 GB of memory of its own, and 8 GB is more comfortable.'
   if (graphics === 'nvidia') return `This computer has an NVIDIA graphics card, which suits it best. ${need}`
   if (graphics === 'amd') return `This computer has an AMD graphics card. That can work, with more setting up. ${need}`
-  if (graphics === 'intel') return 'This computer seems to have only Intel graphics. Arc cards can run it. Built-in graphics are too slow, and one song can take an hour.'
-  return `Riff can't tell which graphics card this computer has. ${need} Without one, a single song can take an hour.`
+  if (graphics === 'intel') return 'This computer seems to have only Intel graphics. Arc cards can run it. Built-in graphics are too slow for it, so the online demo may suit you better.'
+  return `Riff can't tell which graphics card this computer has. ${need} Without one it works, but very slowly.`
 }
 
 /** How to get ACE-Step running, one step at a time, for the computer Riff is on. */
@@ -96,7 +96,7 @@ export function BackingSetup({ status, onCheck }: Props) {
                 <li>Next time, press “Choose its folder” below and Riff starts it for you.</li>
               </>
             )}
-            <li>The first song takes long, because the model itself (about 10 GB) is downloaded then. After that it is only needed once.</li>
+            <li>The first song takes a while, because the model itself (about 10 GB) is downloaded then. That happens only once.</li>
           </ol>
           <div className="setup-row">
             <button className="primary" onClick={() => void check()} disabled={checking}>{checking ? 'Checking…' : 'Check again'}</button>

@@ -168,6 +168,8 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
   const seconds = (range[1] - range[0]) * stepSeconds(project.bpm)
   const gap = lane ? missingEnd(project, lane) : 0
   const heardThere = !!lane?.clips.some((c) => c.start < range[1] && c.start + c.length / stepSeconds(project.bpm) > range[0])
+  // Making all of it again is what the big button does.
+  const partial = range[1] - range[0] < player.total
   const again = (t: 'redo' | 'extend') => void backing.make({ task: t, where: 'computer', prompt: style.trim(), versions: t === 'redo' ? versions : 1, range })
   const needsBigger = task === 'vocal' && status?.bigger === 'missing'
 
@@ -237,13 +239,13 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
               {!style.trim() && <p className="backing-note">Describe the sound first: a genre, a few instruments, a mood.</p>}
             </>
           )}
-          {!demo && lane && !needsBigger && (
+          {!demo && lane && !needsBigger && (partial || gap > 1) && (
             <div className="setup-row backing-again">
-              <button type="button" disabled={busy || !style.trim() || seconds < 3 || !heardThere} onClick={() => again('redo')}>Make {theName(nameOf(project, range))} again</button>
+              {partial && <button type="button" disabled={busy || !style.trim() || seconds < 3 || !heardThere} onClick={() => again('redo')}>Make {theName(nameOf(project, range))} again</button>}
               {gap > 1 && <button type="button" disabled={busy || !style.trim()} onClick={() => again('extend')}>Fill the last {clock(gap)}</button>}
-              <span className="backing-note">
+              {partial && <span className="backing-note">
                 {seconds < 3 ? 'Pick at least 3 seconds.' : !heardThere ? 'There is no backing music in this part yet.' : seconds > 88 ? 'Only the first minute and a half is made at a time.' : 'The rest stays as it is. Click another section above the tracks, or drag over the bars, to change a different part.'}
-              </span>
+              </span>}
             </div>
           )}
         </form>
