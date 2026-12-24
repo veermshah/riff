@@ -10,8 +10,10 @@ import { DEFAULT_MASTER, normalizeMaster, type MasterSettings } from './master'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { normalizeIdea, type SongIdea } from './planner'
 import { normalizeRelease, type ReleaseInfo } from './release'
+import { normalizeEdits, type TakeEdits } from './vocals/edits'
+import { VOICE_PARTS, type VoicePart } from './vocals/parts'
 import {
-  DEFAULT_TUNE, STEPS_PER_BAR, VOICES, clamp, cleanNotes, newId, normalizeSong, num, pitchToMidi, uniqueId,
+  STEPS_PER_BAR, VOICES, clamp, cleanNotes, newId, normalizeSong, normalizeTune, num, pitchToMidi, uniqueId,
   type Note, type Song, type Track, type TuneSettings, type VoiceId
 } from './song'
 
@@ -37,7 +39,8 @@ export interface Slot {
 /** An instrument in the band; its notes live in the sections. */
 export type Part = Omit<Track, 'notes'>
 
-export type TakeKind = 'recorded' | 'generated' | 'imported'
+/** 'derived' is made out of the singer's own recording: a double or a harmony, no AI involved. */
+export type TakeKind = 'recorded' | 'generated' | 'imported' | 'derived'
 
 /** A stretch of a take, and where on the timeline it belongs. */
 export interface Place {
@@ -61,8 +64,12 @@ export interface Take {
   /** Where its pieces belong, once the sections it was sung over have been moved apart. */
   places?: Place[]
   tune: TuneSettings
+  /** Changes made to single notes. */
+  edits?: TakeEdits
   /** Generated vocals: which voice sang it. */
   voice?: VoiceId
+  /** Derived takes: the recording it is made from, and how. */
+  from?: { take: string; part: VoicePart }
   /** Set when an AI made this audio. */
   source?: AiSource
 }
@@ -84,6 +91,8 @@ export interface Lane {
   /** Never overlap; sorted by start. */
   clips: Clip[]
   mix?: Partial<ChannelMix>
+  /** A double or harmony track: whatever is heard on that lane is heard here too, sung as this part. */
+  follows?: { lane: string; part: VoicePart }
 }
 
 export interface Project {
@@ -553,19 +562,15 @@ export function guideFor(p: Project, take: Take, melody: Note[], clips: Clip[]):
 const str = (v: unknown, fallback: string, max: number) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : fallback)
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])
 
-export function normalizeTune(raw: unknown): TuneSettings {
-  const tr = (raw ?? {}) as Record<string, unknown>
-  return {
-    on: tr.on !== false,
-    strength: clamp(num(tr.strength, DEFAULT_TUNE.strength), 0, 1),
-    speed: clamp(num(tr.speed, DEFAULT_TUNE.speed), 0, 0.5),
-    followMelody: tr.followMelody !== false
-  }
-}
-
 function normalizePlace(raw: Record<string, unknown>, duration: number): Place {
   const offset = clamp(num(raw.offset, 0), 0, duration)
   return { start: clamp(num(raw.start, 0), 0, 1e5), offset, length: clamp(num(raw.length, 0), 0, duration - offset) }
+}
+
+function normalizePart<K extends 'take' | 'lane'>(raw: unknown, key: K): (Record<K, string> & { part: VoicePart }) | undefined {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const part = VOICE_PARTS.find((x) => x === r.part)
+  return part && typeof r[key] === 'string' ? ({ [key]: (r[key] as string).slice(0, 60), part } as Record<K, string> & { part: VoicePart }) : undefined
 }
 
 function normalizeLane(raw: Record<string, unknown>): Lane {
@@ -575,12 +580,14 @@ function normalizeLane(raw: Record<string, unknown>): Lane {
     seen.add(t.id)
     const voice = (VOICES as readonly string[]).includes(t.voice as string) ? (t.voice as VoiceId) : undefined
     const source = normalizeSource(t.source)
-    const kind: TakeKind = t.kind === 'generated' || t.kind === 'imported' ? t.kind : 'recorded'
+    const edits = normalizeEdits(t.edits)
+    const from = normalizePart(t.from, 'take')
+    const kind: TakeKind = t.kind === 'generated' || t.kind === 'imported' ? t.kind : t.kind === 'derived' && from ? 'derived' : 'recorded'
     const duration = clamp(num(t.duration, 0), 0, MAX_TAKE)
     const places = list(t.places).slice(0, MAX_LIST).map((x) => normalizePlace(x, duration)).filter((x) => x.length > 0)
     return [{
       id: t.id.slice(0, 60), name: str(t.name, 'Take', 60), kind, start: clamp(num(t.start, 0), 0, 1e5), duration, ...(places.length ? { places } : {}),
-      tune: normalizeTune(t.tune), ...(voice ? { voice } : {}), ...(source ? { source } : {})
+      tune: normalizeTune(t.tune), ...(edits ? { edits } : {}), ...(voice ? { voice } : {}), ...(source ? { source } : {}), ...(kind === 'derived' ? { from } : {})
     }]
   })
   const byId = new Map(takes.map((t) => [t.id, t]))
@@ -591,6 +598,7 @@ function normalizeLane(raw: Record<string, unknown>): Lane {
     return place.length > 0 ? [{ id: str(c.id, `c${newId().slice(1)}`, 60), take: take.id, ...place }] : []
   })
   const mix = normalizeMix(raw.mix)
+  const follows = normalizePart(raw.follows, 'lane')
   return {
     id: str(raw.id, `l${newId().slice(1)}`, 60),
     name: str(raw.name, 'Vocal', 40),
@@ -599,7 +607,8 @@ function normalizeLane(raw: Record<string, unknown>): Lane {
     muted: raw.muted === true,
     takes,
     clips: clips.sort((a, b) => a.start - b.start),
-    ...(mix ? { mix } : {})
+    ...(mix ? { mix } : {}),
+    ...(follows ? { follows } : {})
   }
 }
 
@@ -690,7 +699,7 @@ export function cloneProject(p: Project): { project: Project; takes: Map<string,
     id: uniqueId('song'),
     lanes: p.lanes.map((l) => ({
       ...l,
-      takes: l.takes.map((t) => ({ ...t, id: takes.get(t.id)! })),
+      takes: l.takes.map((t) => ({ ...t, id: takes.get(t.id)!, ...(t.from ? { from: { ...t.from, take: takes.get(t.from.take) ?? t.from.take } } : {}) })),
       clips: l.clips.map((c) => ({ ...c, take: takes.get(c.take)! }))
     }))
   }

@@ -1,4 +1,6 @@
 import * as Tone from 'tone'
+import type { LiveMelody, LiveTune } from '@shared/vocals/live'
+import type { TuneMessage } from '../worklets/tune'
 import type { AudioPrefs } from './audioDevices'
 import { loadWorklet } from './worklets'
 
@@ -28,6 +30,9 @@ export class Mic {
   private opening = false
   private source: AudioNode | null = null
   private node: AudioWorkletNode | null = null
+  /** Tunes only what you hear. What is recorded is taken before it. */
+  private tuner: AudioWorkletNode | null = null
+  private live: LiveTune | null = null
   private monitor: GainNode | null = null
   private keep: GainNode | null = null
   /** Every block as it arrives. */
@@ -36,6 +41,8 @@ export class Mic {
   onGap: (() => void) | null = null
   /** The device was unplugged or taken away. */
   onLost: (() => void) | null = null
+  /** Seconds the tuning adds to what you hear, measured as it goes. */
+  added = 0
   /** How many inputs the device offers. */
   channels = 1
 
@@ -83,9 +90,10 @@ export class Mic {
     }
     try {
       await Tone.start()
-      await loadWorklet(Tone.getContext(), 'capture')
+      // Without the tuner you still hear yourself, just as you are.
+      const [, tuner] = await Promise.all([loadWorklet(Tone.getContext(), 'capture'), loadWorklet(Tone.getContext(), 'tune').then(() => true, () => false)])
       if (turn !== this.turn) throw new MicMovedOn()
-      this.connect(stream, p)
+      this.connect(stream, p, tuner)
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop())
       if (turn === this.turn) this.close()
@@ -93,7 +101,7 @@ export class Mic {
     }
   }
 
-  private connect(stream: MediaStream, p: AudioPrefs) {
+  private connect(stream: MediaStream, p: AudioPrefs, tuner: boolean) {
     const ctx = Tone.getContext()
     this.stream = stream
     const track = stream.getAudioTracks()[0]
@@ -112,7 +120,13 @@ export class Mic {
     this.keep = ctx.createGain()
     this.keep.gain.value = 0
     this.source.connect(this.node)
-    this.node.connect(this.monitor)
+    if (tuner) {
+      this.tuner = ctx.createAudioWorkletNode('riff-tune', { outputChannelCount: [1] }) as unknown as AudioWorkletNode
+      this.tuner.port.onmessage = (e: MessageEvent<number>) => { this.added = e.data }
+      this.node.connect(this.tuner)
+      this.tuner.connect(this.monitor)
+      if (this.live) this.tell({ tune: this.live })
+    } else this.node.connect(this.monitor)
     this.node.connect(this.keep)
     this.monitor.connect(ctx.rawContext.destination as unknown as AudioNode)
     this.keep.connect(ctx.rawContext.destination as unknown as AudioNode)
@@ -120,6 +134,21 @@ export class Mic {
 
   setChannel(channel: number) {
     this.node?.port.postMessage({ channel })
+  }
+
+  private tell(m: TuneMessage) {
+    this.tuner?.port.postMessage(m)
+  }
+
+  /** How to tune what you hear. */
+  setLive(tune: LiveTune) {
+    this.live = tune
+    this.tell({ tune })
+  }
+
+  /** The melody being sung now, on the audio clock; null when there is none. */
+  setMelody(melody: LiveMelody | null) {
+    this.tell({ melody })
   }
 
   /** Hear yourself, 0..1. */
@@ -131,8 +160,9 @@ export class Mic {
     this.turn++
     this.opening = false
     this.node?.port.postMessage('stop')
-    for (const n of [this.source, this.node, this.monitor, this.keep]) n?.disconnect()
+    this.tell('stop')
+    for (const n of [this.source, this.node, this.tuner, this.monitor, this.keep]) n?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
-    this.stream = this.source = this.node = this.monitor = this.keep = null
+    this.stream = this.source = this.node = this.tuner = this.monitor = this.keep = null
   }
 }

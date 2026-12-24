@@ -18,6 +18,7 @@ export interface Studio {
   /** Newest version of the song, for work that finishes after more edits were made. */
   latest: React.RefObject<Project>
   edit: Edit
+  history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean }
   player: Player
   takes: Takes
   vocals: Vocals

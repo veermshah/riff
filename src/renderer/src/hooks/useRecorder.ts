@@ -8,6 +8,7 @@ import { getAudio } from '../lib/audioStore'
 import { takeIsSaved } from '../lib/library'
 import { Mic, MicMovedOn, type Chunk } from '../lib/mic'
 import type { Range } from '../lib/sequencer'
+import { melodyOnClock } from '../lib/liveMelody'
 import { recoverDraft, Tape, TakeWriter } from '../lib/takeWriter'
 import type { Player } from './usePlayer'
 import type { Vocals } from './useVocals'
@@ -192,6 +193,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices, h
     window.clearInterval(s.timer)
     const { player } = args.current
     player.stop()
+    getMic().setMelody(null)
     player.setReplacing(null)
     player.engine?.setMusicVolume(1)
     const sungTo = s.sung + s.pass * s.seconds
@@ -244,6 +246,7 @@ export function useRecorder({ latest, player, prefs, vocals, flash, onDevices, h
       timer: 0, saving: Promise.resolve()
     }
     session.current = s
+    m.setMelody(melodyOnClock(latest.current, opts, sung, m.sampleRate))
     startWriter(s)
     setPhase('countin')
     const beatSec = stepSec * 4

@@ -12,6 +12,7 @@ import { clock } from '../lib/format'
 import { CloseIcon, SlidersIcon } from './Icons'
 import { BackingPanel } from './BackingPanel'
 import { GuideVoice } from './GuideVoice'
+import { HearYourself, useLiveTune } from './HearYourself'
 import { LaneRow } from './LaneRow'
 import { Meter } from './Meter'
 import { SingAlong } from './SingAlong'
@@ -45,11 +46,14 @@ export function RecordTab(props: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const barW = useBarWidth(scroller, project, player, zoom)
   const { region, cursor, slot, total } = player
-  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal')
+  // Doubles and harmonies are made from a lead, never sung into.
+  const vocalLanes = project.lanes.filter((l) => l.kind === 'vocal' && !l.follows)
   // Record onto the selected vocal track, or the last one that holds your own singing.
   const target = vocalLanes.find((l) => l.id === selected) ?? vocalLanes.filter((l) => !l.takes.some((t) => t.kind !== 'recorded')).at(-1)
   const range: [number, number] = region ?? [cursor, total]
   const { phase } = recorder
+  // Tuned the way the next take will be.
+  useLiveTune(project, target?.takes.at(-1)?.tune, recorder, audio.prefs.tuneMonitor)
   const measured = audio.prefs.latency[latencyKey(audio.prefs)] !== undefined
 
   const addLane = () => {
@@ -95,6 +99,7 @@ export function RecordTab(props: Props) {
         {recorder.micOn && <Meter level={recorder.level} />}
         <button onClick={props.onSetup} disabled={recorder.busy} title="Microphone, headphones, timing"><SlidersIcon /> Audio setup</button>
       </div>
+      <div className="rec-hear"><HearYourself audio={audio} recorder={recorder} compact /></div>
       {recorder.error && <p className="notice error-text">{recorder.error} <button className="link" onClick={() => recorder.setError('')}>OK</button></p>}
       {!measured && !recorder.error && !recorder.busy && !project.lanes.some((l) => l.takes.some((t) => t.kind === 'recorded')) && (
         <p className="notice">First time with this mic? <button className="link" onClick={props.onSetup}>Check your sound and timing</button> so your takes land on the beat.</p>

@@ -9,7 +9,7 @@ export function useTakes(project: Project, engine: Engine | null) {
   const buffers = useRef(new Map<string, AudioBuffer>())
   /** What has been asked for: a drawing for every take, and the sound only of those you hear. */
   const asked = useRef(new Map<string, 'drawing' | 'sound'>())
-  const loading = useRef(new Set<Promise<void>>())
+  const loading = useRef(new Set<Promise<unknown>>())
   const [peaks, setPeaks] = useState<Record<string, Float32Array>>({})
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set())
   const engineRef = useRef(engine)
@@ -58,15 +58,20 @@ export function useTakes(project: Project, engine: Engine | null) {
     }
   }, [ids, heard, load])
 
-  /** Resolves once everything you hear is in memory, for rendering it. */
-  const ready = useCallback(async () => { await Promise.all(loading.current) }, [])
+  /** Resolves once everything you hear is in memory and as it should be, for rendering it. */
+  const ready = useCallback(async () => { while (loading.current.size) await Promise.all(loading.current) }, [])
+  /** Work on the sound of takes that has to be done before they are ready. */
+  const wait = useCallback((work: Promise<void>) => {
+    const job = work.finally(() => loading.current.delete(job))
+    loading.current.add(job)
+  }, [])
 
   // A fresh engine starts with nothing.
   useEffect(() => {
     if (engine) for (const [id, buffer] of buffers.current) engine.setAudio(id, buffer)
   }, [engine])
 
-  return { buffers: buffers.current as ReadonlyMap<string, AudioBuffer>, peaks, missing, setTake, ready }
+  return { buffers: buffers.current as ReadonlyMap<string, AudioBuffer>, peaks, missing, setTake, ready, wait }
 }
 
 export type Takes = ReturnType<typeof useTakes>

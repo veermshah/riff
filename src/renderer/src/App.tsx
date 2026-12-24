@@ -78,7 +78,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [showAudio, setShowAudio] = useState(false)
   const [working, setWorking] = useState('')
 
-  const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
+  const vocals = useVocals({ project, latest, edit, takes, canAskAi: settings.hasApiKey, flash })
   const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
   const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
@@ -264,7 +264,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   }
 
   const studio: Studio = {
-    project, latest, edit, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    project, latest, edit, history, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
       if (settings.hasApiKey) return run()
       retry.current = run
