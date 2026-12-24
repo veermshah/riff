@@ -16,6 +16,7 @@
     "test": "vitest run",
     "dev:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
+    "notices": "node scripts/notices.mjs",
     "pack": "electron-vite build && electron-builder --dir && node scripts/check-package.mjs",
     "dist": "electron-vite build && electron-builder && node scripts/check-package.mjs"
   },

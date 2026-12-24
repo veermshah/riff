@@ -16,9 +16,13 @@ files:
   - package.json
   - '!node_modules'
   - '!**/*.map'
+  # Beside the app instead of inside it, where Help > Licences and credits can open it.
+  - '!out/renderer/third-party-notices.txt'
 extraResources:
   - from: LICENSE
     to: LICENSE.txt
+  - from: src/renderer/public/third-party-notices.txt
+    to: third-party-notices.txt
 asar: true
 # Riff is in English, and Chromium's other 50-odd languages are 40 MB.
 electronLanguages: [en, en-US]
