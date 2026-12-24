@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { addSection, moveSlot, newSection, nextName, type Project, type SectionKind } from '@shared/project'
+import { addSection, hasRoom, moveSlot, newSection, nextName, type Project, type SectionKind } from '@shared/project'
 import { STEPS_PER_BAR } from '@shared/song'
 import type { Edit } from '../hooks/useProject'
 import type { Player } from '../hooks/usePlayer'
@@ -78,7 +78,8 @@ export function SongStrip({ project, player, barW, edit, playhead = true }: Prop
           className={`block ${section.kind}${slot.id === player.slot.slot.id ? ' on' : ''}${section.id === player.section.id ? ' same' : ''}${over === i ? ' drop' : ''}${over === i + 1 && i === player.placed.length - 1 ? ' drop-after' : ''}`}
           style={{ width: section.bars * barW }}
           title={`${section.name}, ${section.bars} ${section.bars === 1 ? 'bar' : 'bars'}. Drag to move.`}
-          draggable
+          draggable={!player.locked}
+          disabled={player.locked}
           onClick={() => player.select(slot.id)}
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move'
@@ -99,6 +100,8 @@ export function SongStrip({ project, player, barW, edit, playhead = true }: Prop
   )
 }
 
+export const FULL = 'Songs can be up to 10 minutes long, and this one is full.'
+
 /** Adds a section after the selected one. */
 export function AddSection({ project, player, edit }: Omit<Props, 'barW'>) {
   return (
@@ -108,6 +111,8 @@ export function AddSection({ project, player, edit }: Omit<Props, 'barW'>) {
           {NEW.map(({ name, bars }) => (
             <button
               key={name}
+              disabled={!hasRoom(project, bars)}
+              title={hasRoom(project, bars) ? undefined : FULL}
               onClick={() => {
                 close()
                 const taken = project.sections.map((s) => s.name)

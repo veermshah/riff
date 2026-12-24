@@ -105,6 +105,18 @@ describe('composeSong', () => {
     expect(res.message).toContain('"Verse"')
   })
 
+  it('leaves a section as it was when its rewrite fails', async () => {
+    const old = (pitch: string) => ({ bass: [note(pitch, 0)] })
+    const p = normalizeProject({
+      sections: [{ id: 'v', name: 'Verse', bars: 4, notes: old('E2') }, { id: 'c', name: 'Chorus', bars: 8, notes: old('F2') }],
+      parts: [{ id: 'bass', name: 'Bass', instrument: 'bass' }]
+    })
+    answers.reply = ({ schema, text }) => (isPlan(schema) ? plan() : text.includes('Write "Verse"') ? null : { parts: [{ instrument: 'Bass', notes: [note('C2', 0)] }] })
+    const res = await composeSong(ai, { prompt: 'make it better', project: p, history: [] })
+    if (!res.ok) throw new Error(res.error)
+    expect(res.project.sections.map((s) => s.notes.bass.map((n) => n.pitch))).toEqual([['E2'], ['C2']])
+  })
+
   it('does not change the tempo under recorded vocals', async () => {
     answers.reply = ({ schema }) => (isPlan(schema) ? plan() : { parts: [{ instrument: 'Bass', notes: [note('C2', 0)] }] })
     const lane = { ...newLane('Vocal', 'vocal'), clips: [{ id: 'c', take: 't', start: 0, offset: 0, length: 2 }], takes: [{ id: 't', name: 'Take 1', kind: 'recorded', start: 0, duration: 2 }] }

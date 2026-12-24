@@ -1,25 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { emptyProject, flatten, isBlank, loopOf, newLane, newTakeId, type Take } from '@shared/project'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { creditAi } from '@shared/backing'
+import { AI_NAMES } from '@shared/chatgpt'
+import { audioIds, emptyProject, flatten, isBlank, loopOf, MAX_LANES, newLane, newTakeId, type Take } from '@shared/project'
 import { DEFAULT_TUNE } from '@shared/song'
 import { songToMidi } from '@shared/midi'
 import type { FileKind, Settings } from '@shared/ipc'
 import { api } from './lib/api'
 import { audioSeconds, fromBuffer } from './lib/audio'
-import { putAudio } from './lib/audioStore'
+import { isHeld, onHeld, putAudio, storeHeld } from './lib/audioStore'
 import { demoProject } from './lib/demo'
 import { encodeAudio, FORMATS } from './lib/encode'
-import { blankRecord, saveSong, type SongRecord } from './lib/library'
+import { blankRecord, loadSong, saveSong, type SongRecord } from './lib/library'
 import { renderMaster } from './lib/master'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
+import { holdSong } from './lib/songLock'
 import { useAudioPrefs, useOutput } from './hooks/useAudioPrefs'
+import { useBacking } from './hooks/useBacking'
 import { progressText, useComposer } from './hooks/useComposer'
 import { StudioContext, type Studio, type Tab } from './hooks/studio'
+import { useConnector } from './hooks/useConnector'
 import { useKeys } from './hooks/useKeys'
 import { usePlayer } from './hooks/usePlayer'
 import { useProject } from './hooks/useProject'
 import { useRecorder } from './hooks/useRecorder'
 import { useTakes } from './hooks/useTakes'
 import { useVocals } from './hooks/useVocals'
+import { AiStatus } from './components/AiStatus'
 import { ArrangeTab, newPart } from './components/ArrangeTab'
 import { AudioSetup } from './components/AudioSetup'
 import { Cassette } from './components/Cassette'
@@ -48,7 +54,7 @@ interface Props {
 }
 
 export default function App({ record, hasLibrary, onOpen }: Props) {
-  const { project, latest, edit, history, turns, setTurns, saved } = useProject(record)
+  const { project, latest, edit, history, turns, setTurns, saved, unsaved, saveNow, elsewhere, hold } = useProject(record)
   const audio = useAudioPrefs()
   const player = usePlayer(project, audio.prefs)
   useOutput(audio.prefs, audio.devices, player.engine)
@@ -60,8 +66,12 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     window.setTimeout(() => setStatus((s) => (s === msg ? '' : s)), 3000 + msg.length * 30)
   }, [])
 
-  const [settings, setSettings] = useState<Settings>({ hasApiKey: true, model: '' })
-  useEffect(() => void api.getSettings().then(setSettings), [])
+  const [settings, setSettings] = useState<Settings>({ ai: 'anthropic', models: { anthropic: '', chatgpt: '' }, hasKey: false, chatgpt: { account: null, saved: [] } })
+  useEffect(() => {
+    void api.getSettings().then(setSettings)
+    // A sign-in can also end by itself.
+    return api.desktop?.on('ai:settings', setSettings)
+  }, [])
   /** 'setup' is the first-run step, opened when you ask for something that needs an AI. */
   const [settingsOpen, setSettingsOpen] = useState<false | 'settings' | 'setup'>(false)
   const retry = useRef<(() => void) | null>(null)
@@ -75,21 +85,28 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const [showAudio, setShowAudio] = useState(false)
   const [working, setWorking] = useState('')
 
-  const vocals = useVocals({ latest, edit, takes, canAskAi: settings.hasApiKey, flash })
-  const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh })
+  const vocals = useVocals({ project, latest, edit, takes, canAskAi: !!settings.ai, flash })
+  const recorder = useRecorder({ latest, player, prefs: audio.prefs, vocals, flash, onDevices: audio.refresh, hold })
+  const backing = useBacking({ latest, edit, takes, whenIdle: recorder.whenIdle, flash })
   const keys = useKeys({ open: showKeys, project, player, edit, selected, onSelect: setSelected })
 
+  useConnector({ latest, edit, recording: recorder.busy, elsewhere, flash })
+
   const composer = useComposer({
-    latest, edit, turns, setTurns, settings,
+    latest, edit, turns, setTurns, settings, whenIdle: recorder.whenIdle,
     onNeedSetup: (again) => {
       retry.current = again
       setSettingsOpen('setup')
     },
     onDone: (p) => {
       if (!p.parts.some((t) => t.id === selected)) setSelected(p.parts[0]?.id ?? null)
-      if (p.slots.length > 1 && player.looping && player.placed.length === 1) player.setLooping(false)
+      const grown = p.slots.length > 1 && player.placed.length === 1
+      if (grown) player.setLooping(false)
       // Give the new song a moment to reach the engine.
-      setTimeout(() => { if (!player.engine?.playing) void player.play() }, 50)
+      setTimeout(() => {
+        if (grown) player.select(p.slots[0].id)
+        if (!player.engine?.playing) void player.play()
+      }, 50)
     }
   })
 
@@ -103,6 +120,23 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   const ask = (prompt: string, which = scope) => {
     if (tab === 'write') setTab('arrange')
     void composer.send(prompt, which === 'section' ? { section: section.id } : {})
+  }
+
+  // Recordings that only exist in memory, or a song that can't be stored.
+  const heldTakes = useSyncExternalStore(onHeld, () => audioIds(latest.current).filter(isHeld).join(' '))
+  const atRisk = unsaved || !!heldTakes
+  useEffect(() => {
+    if (!atRisk) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [atRisk])
+
+  /** Take the song over from another window, which first saves what it has. */
+  const takeOver = async () => {
+    await holdSong(project.id, true)
+    await new Promise((r) => setTimeout(r, 700))
+    onOpen((await loadSong(project.id)) ?? record)
   }
 
   const stopAll = () => {
@@ -170,6 +204,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
     if (working) return
     setWorking(label)
     try {
+      await takes.ready()
       const done = await job()
       if (done) flash(done)
     } catch (err) {
@@ -205,6 +240,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   })
 
   const importAudio = () => work('Reading the audio…', async () => {
+    if (latest.current.lanes.length >= MAX_LANES) throw new Error(`A song can have ${MAX_LANES} audio tracks. Delete one to add another.`)
     const file = await api.openFile(AUDIO_FILE)
     if (!file) return
     const sr = player.engine?.sampleRate ?? 44100
@@ -237,9 +273,9 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
   }
 
   const studio: Studio = {
-    project, latest, edit, player, takes, vocals, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
+    project, latest, edit, history, player, takes, vocals, backing, recorder, audio, settings, composer, selected, setSelected, tab, setTab, flash, work, working,
     withAi: (run) => {
-      if (settings.hasApiKey) return run()
+      if (settings.ai) return run()
       retry.current = run
       setSettingsOpen('setup')
     },
@@ -255,12 +291,12 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
           {player.playing ? <StopIcon /> : <PlayIcon />}
         </button>
         {started && (
-          <button className={`icon loop${player.looping ? ' on' : ''}`} aria-pressed={player.looping} onClick={() => player.setLooping(!player.looping)} title={player.looping ? `Playing the ${player.region ? 'selection' : section.name} round and round` : 'Playing the song through. Click to loop this section'}>
+          <button className={`icon loop${player.looping ? ' on' : ''}`} aria-pressed={player.looping} disabled={recorder.busy} onClick={() => player.setLooping(!player.looping)} title={player.looping ? `Playing the ${player.region ? 'selection' : section.name} round and round` : 'Playing the song through. Click to loop this section'}>
             <LoopIcon />
           </button>
         )}
-        <SongSettings project={project} edit={edit} />
-        {started && saved && <span className="saved" title="Your song is saved on this computer automatically">Saved</span>}
+        <SongSettings project={project} edit={edit} disabled={recorder.busy} />
+        {started && saved && !atRisk && !elsewhere && <span className="saved" title="Your song is saved on this computer automatically">Saved</span>}
         <span className="spacer" />
         <button onClick={history.undo} disabled={!history.canUndo || recorder.busy} className="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><UndoIcon /></button>
         <button onClick={history.redo} disabled={!history.canRedo || recorder.busy} className="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><RedoIcon /></button>
@@ -285,6 +321,19 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         <button className="icon" onClick={() => setSettingsOpen('settings')} title="Settings" aria-label="Settings"><SlidersIcon /></button>
       </header>
 
+      {elsewhere ? (
+        <p className="alert">
+          This song is open in another window, so changes you make here are not saved.{' '}
+          <button onClick={() => void takeOver()}>Use it here</button>
+        </p>
+      ) : atRisk && (
+        <p className="alert">
+          This song is not being saved. The storage on this computer is full or blocked, so keep a project file before you close Riff.{' '}
+          <button className="primary" disabled={!!working} onClick={saveFile}>Save project file</button>{' '}
+          <button onClick={() => void storeHeld().then(saveNow).then((ok) => flash(ok ? 'Saved on this computer again.' : 'Still no room. Free up some space, then try again.'))}>Try again</button>
+        </p>
+      )}
+
       <div className="body">
         {started && (
           <div className="side">
@@ -292,7 +341,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
             <ChatPanel
               turns={turns}
               busy={composer.busy}
-              progress={progressText(composer.progress)}
+              progress={composer.held ? 'Finished. It goes in when you stop recording.' : progressText(composer.progress)}
               scope={scope}
               sectionName={section.name}
               isLoop={isLoop}
@@ -300,6 +349,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
               onSend={ask}
               onCancel={composer.cancel}
             />
+            <AiStatus />
           </div>
         )}
         <div className="main-col">
@@ -313,7 +363,7 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
               <main className="arrange">
                 <StartScreen
                   busy={composer.busy}
-                  progress={progressText(composer.progress)}
+                  progress={composer.held ? 'Finished. It goes in when you stop recording.' : progressText(composer.progress)}
                   error={turns.at(-1)?.error ? turns.at(-1)!.text : null}
                   onCreate={(p, whole) => ask(p, whole ? 'song' : 'section')}
                   onCancel={composer.cancel}
@@ -330,10 +380,10 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
             <NotebookPanel />
             <LyricsPanel
               project={project}
-              canCompose={settings.hasApiKey}
+              canCompose={!!settings.ai}
               composing={composer.busy}
-              onType={(lyrics) => edit((p) => ({ ...p, lyrics }), false)}
-              onAccept={(lyrics) => edit((p) => ({ ...p, lyrics }))}
+              onType={(lyrics) => edit((p) => ({ ...p, lyrics, ...(lyrics.trim() ? {} : { ai: { ...p.ai, lyrics: false } }) }), false)}
+              onAccept={(lyrics) => edit((p) => creditAi({ ...p, lyrics }, 'lyrics', AI_NAMES[settings.ai ?? 'anthropic']))}
               onSingIt={writeMelody}
               onOpenVocals={() => setTab('record')}
               onOpenSettings={() => setSettingsOpen('settings')}
@@ -403,16 +453,16 @@ export default function App({ record, hasLibrary, onOpen }: Props) {
         <SettingsModal
           settings={settings}
           setup={settingsOpen === 'setup'}
-          onClose={() => {
-            setSettingsOpen(false)
-            retry.current = null
-          }}
-          onSaved={(s) => {
-            setSettings(s)
+          onChange={setSettings}
+          onReady={() => {
             setSettingsOpen(false)
             const again = retry.current
             retry.current = null
-            if (s.hasApiKey) again?.()
+            again?.()
+          }}
+          onClose={() => {
+            setSettingsOpen(false)
+            retry.current = null
           }}
         />
       )}
