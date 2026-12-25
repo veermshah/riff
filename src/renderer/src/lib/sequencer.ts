@@ -1,4 +1,6 @@
 import { flatten, stepSeconds, layout, type Clip, type Project } from '@shared/project'
+import { played } from '@shared/feel'
+import { isDrumKit } from '@shared/instruments'
 import type { Note } from '@shared/song'
 
 // Decides what sounds when. It only knows steps and seconds; whoever owns it
@@ -9,6 +11,8 @@ export interface SequencerOut {
   note(part: string, note: Note, time: number): void
   /** Play `length` seconds of a clip's take from `offset`, at `time`. */
   clip(lane: string, clip: Clip, time: number, offset: number, length: number): void
+  /** A kick drum hits. It counts even when only another part is being listened to, so that part sounds as it does in the song. */
+  kick?(time: number): void
   /** Every step, for the metronome. */
   step?(step: number, time: number): void
   /** The song ran out (it wasn't looping). */
@@ -17,6 +21,12 @@ export interface SequencerOut {
 
 export type Range = [from: number, to: number]
 
+const push = <T>(map: Map<number, T[]>, key: number, value: T) => {
+  const at = map.get(key)
+  if (at) at.push(value)
+  else map.set(key, [value])
+}
+
 export class Sequencer {
   running = false
   /** Play this range (steps) round and round. */
@@ -24,7 +34,8 @@ export class Sequencer {
   private total = 0
   private stepSec = 0.15
   private swing = 0
-  private notes = new Map<number, { part: string; note: Note }[]>()
+  private notes = new Map<number, { part: string; note: Note; shift: number }[]>()
+  private kicks = new Map<number, number[]>()
   private clips: { lane: string; clip: Clip }[] = []
   // Where the song was at known moments; it runs steadily after each one.
   private anchors: { time: number; step: number }[] = []
@@ -33,7 +44,8 @@ export class Sequencer {
 
   constructor(private out: SequencerOut) {}
 
-  load(p: Project) {
+  /** `whole` is the song this is a part of, when only some of it plays: its kick still moves the rest. */
+  load(p: Project, whole = p) {
     const sec = stepSeconds(p.bpm)
     if (this.running && sec !== this.stepSec) this.anchors.push({ time: this.timeOf(this.next), step: this.next })
     this.stepSec = sec
@@ -41,11 +53,12 @@ export class Sequencer {
     this.total = layout(p).at(-1)?.to ?? 0
     this.notes.clear()
     for (const t of flatten(p).tracks) {
-      for (const note of t.notes) {
-        const at = this.notes.get(note.start)
-        if (at) at.push({ part: t.id, note })
-        else this.notes.set(note.start, [{ part: t.id, note }])
-      }
+      for (const n of t.notes) for (const { note, shift } of played(n, t.id, t.feel, sec)) push(this.notes, n.start, { part: t.id, note, shift })
+    }
+    this.kicks.clear()
+    for (const t of whole.bandMuted ? [] : flatten(whole).tracks) {
+      if (t.muted || !isDrumKit(t.instrument)) continue
+      for (const n of t.notes) if (n.pitch === 'kick') for (const { shift } of played(n, t.id, t.feel, sec)) push(this.kicks, n.start, shift)
     }
     this.clips = p.lanes.flatMap((l) => l.clips.map((clip) => ({ lane: l.id, clip })))
   }
@@ -82,7 +95,8 @@ export class Sequencer {
       const step = this.next
       // Swing pushes every second 16th late.
       const late = step % 2 ? ((this.stepSec * 2) / 3) * this.swing : 0
-      for (const { part, note } of this.notes.get(step) ?? []) this.out.note(part, note, time + late)
+      for (const shift of this.kicks.get(step) ?? []) this.out.kick?.(Math.max(0, time + late + shift))
+      for (const { part, note, shift } of this.notes.get(step) ?? []) this.out.note(part, note, Math.max(0, time + late + shift))
       for (const { lane, clip } of this.clips) {
         if (clip.start >= step && clip.start < step + 1) this.emit(lane, clip, clip.start, time + (clip.start - step) * this.stepSec)
       }

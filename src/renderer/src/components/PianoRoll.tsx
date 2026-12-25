@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DRUM_SOUNDS, midiToPitch, pitchToMidi, STEPS_PER_BAR, type Note, type Track } from '@shared/song'
-import { instrumentDef, isDrumKit } from '@shared/instruments'
+import { clamp, DRUM_SOUNDS, midiToPitch, pitchToMidi, STEPS_PER_BAR, type Note, type Track } from '@shared/song'
+import { instrumentDef, isBassRole, isDrumKit } from '@shared/instruments'
 import { colorFor, INK } from '../lib/colors'
 
 interface Props {
@@ -14,6 +14,10 @@ interface Props {
 
 
 const LABEL_W = 66
+/** The strip under the notes that shows how loud each one is. */
+const LOUD_H = 46
+/** How often shift-click strikes a note, in turn. */
+const ROLLS = [1, 2, 3, 4, 6, 8]
 const BLACK = new Set([1, 3, 6, 8, 10])
 
 function rowsFor(track: Track): string[] {
@@ -36,19 +40,27 @@ const canon = (pitch: string, drums: boolean) => {
   return m === null ? pitch : midiToPitch(m)
 }
 
+/** What the pointer is doing: drawing a new note, moving or stretching one, or setting how loud one is. */
+type Drag =
+  | { does: 'draw' | 'stretch'; note: Note; from: Note | null; step: number }
+  | { does: 'move'; note: Note; from: Note; step: number; row: number; roll: boolean }
+  | { does: 'loud'; start: number }
+
 export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(800)
-  const drag = useRef<{ note: Note; originStep: number } | null>(null)
+  const drag = useRef<Drag | null>(null)
   const [draft, setDraft] = useState<Note[] | null>(null)
+  const [cursor, setCursor] = useState('crosshair')
 
   const drums = isDrumKit(track.instrument)
   const rows = useMemo(() => rowsFor(track), [track])
   const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r, i])), [rows])
   const totalSteps = bars * STEPS_PER_BAR
   const rowH = compact ? Math.max(2, Math.min(6, 56 / rows.length)) : drums ? 22 : 15
-  const height = compact ? 56 : rows.length * rowH
+  const rollH = compact ? 56 : rows.length * rowH
+  const height = compact ? rollH : rollH + LOUD_H
   const labelW = compact ? 0 : LABEL_W
   const stepW = (width - labelW) / totalSteps
   const notes = draft ?? track.notes
@@ -103,7 +115,7 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
       g.setLineDash([4, 4])
       g.beginPath()
       g.moveTo(x, 0)
-      g.lineTo(x, height)
+      g.lineTo(x, rollH)
       g.stroke()
     }
     g.setLineDash([])
@@ -111,7 +123,7 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
     // Playhead
     if (playStep >= 0 && playStep < totalSteps) {
       g.fillStyle = paper(0.24)
-      g.fillRect(labelW + playStep * stepW, 0, stepW, height)
+      g.fillRect(labelW + playStep * stepW, 0, stepW, rollH)
     }
 
     // Notes. A sliver of bare paper shows beside each one, as if the plates don't quite line up.
@@ -138,8 +150,30 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
         bar(0, 0)
         g.globalAlpha = 1
       }
+      // A roll shows where it is struck.
+      if (n.roll && !compact) {
+        g.fillStyle = INK.paper
+        for (let i = 1; i < n.roll; i++) g.fillRect(x + (w * i) / n.roll - 1, y, 2, h)
+      }
     }
-  }, [width, height, rows, rowIndex, rowH, labelW, stepW, totalSteps, notes, playStep, drums, compact, color])
+
+    if (!compact) {
+      g.fillStyle = paper(0.75)
+      g.fillRect(labelW, rollH + 0.5, width - labelW, 1.5)
+      g.fillStyle = INK.paper
+      g.font = 'bold 12px "Courier Prime", monospace'
+      g.textBaseline = 'middle'
+      g.fillText('loud', 6, rollH + LOUD_H / 2 + 2)
+      for (const n of [...notes].sort((a, b) => b.velocity - a.velocity)) {
+        const x = labelW + n.start * stepW + 1
+        const h = Math.max(2, n.velocity * (LOUD_H - 8))
+        g.fillStyle = color
+        g.fillRect(x, height - h, Math.max(3, Math.min(10, stepW - 3)), h)
+        g.fillStyle = INK.paper
+        g.fillRect(x, height - h, Math.max(3, Math.min(10, stepW - 3)), 2)
+      }
+    }
+  }, [width, height, rollH, rows, rowIndex, rowH, labelW, stepW, totalSteps, notes, playStep, drums, compact, color])
 
   if (compact) {
     return (
@@ -149,62 +183,108 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
     )
   }
 
-  const cellAt = (e: React.MouseEvent) => {
+  const at = (e: React.PointerEvent) => {
     const rect = canvas.current!.getBoundingClientRect()
     const x = e.clientX - rect.left - labelW
     const y = e.clientY - rect.top
-    return { step: Math.floor(x / stepW), row: Math.floor(y / rowH) }
+    const step = Math.floor(x / stepW)
+    const row = Math.floor(y / rowH)
+    const inside = step >= 0 && step < totalSteps && row >= 0 && row < rows.length && y < rollH
+    // The one on top was drawn last.
+    const hit = inside ? track.notes.filter((n) => canon(n.pitch, drums) === rows[row] && step >= n.start && step < n.start + n.length).at(-1) : undefined
+    const end = !!hit && !drums && (hit.start + hit.length) * stepW - x < Math.min(8, (hit.length * stepW) / 3)
+    return { x, y, step, row, inside, hit, end }
   }
 
-  const onMouseDown = (e: React.MouseEvent) => {
+  // Two of the same can't sound at once, and a bass plays one note at a time.
+  const bass = isBassRole(track.instrument)
+  const change = (was: Note | null, now: Note) =>
+    [...track.notes.filter((n) => n !== was && !(n.start === now.start && (bass || canon(n.pitch, drums) === canon(now.pitch, drums)))), now].sort((a, b) => a.start - b.start)
+
+  /** Everything struck at the step nearest the pointer, as loud as the pointer is high. */
+  const loudness = (start: number, y: number) => {
+    const velocity = Math.round(clamp((height - y) / (LOUD_H - 8), 0.05, 1) * 100) / 100
+    return track.notes.map((n) => (n.start === start ? { ...n, velocity } : n))
+  }
+
+  const onPointerDown = (e: React.PointerEvent) => {
     if (!onChange) return
-    const { step, row } = cellAt(e)
-    if (step < 0 || step >= totalSteps || row < 0 || row >= rows.length) return
-    const pitch = rows[row]
-    const hit = track.notes.find(
-      (n) => canon(n.pitch, drums) === pitch && step >= n.start && step < n.start + n.length
-    )
-    if (hit || e.button === 2) {
+    const { step, row, inside, hit, end, x, y } = at(e)
+    if (y > rollH + 2 && track.notes.length && x > -4) {
+      const start = track.notes.reduce((best, n) => (Math.abs((n.start + 0.4) * stepW - x) < Math.abs((best + 0.4) * stepW - x) ? n.start : best), track.notes[0].start)
+      drag.current = { does: 'loud', start }
+      setDraft(loudness(start, y))
+    } else if (!inside) return
+    else if (e.button === 2) {
       if (hit) onChange(track.notes.filter((n) => n !== hit))
       return
+    } else if (hit) {
+      drag.current = end && !e.shiftKey ? { does: 'stretch', note: hit, from: hit, step: hit.start } : { does: 'move', note: hit, from: hit, step, row, roll: e.shiftKey }
+    } else {
+      const note: Note = { pitch: rows[row], start: step, length: Math.min(drums ? 1 : 2, totalSteps - step), velocity: 0.8 }
+      drag.current = { does: 'draw', note, from: null, step }
+      setDraft(change(null, note))
+      onPreview?.(note)
     }
-    const note: Note = { pitch, start: step, length: drums ? 1 : 2, velocity: 0.8 }
-    note.length = Math.min(note.length, totalSteps - step)
-    drag.current = { note, originStep: step }
-    setDraft([...track.notes, note])
-    onPreview?.(note)
+    canvas.current!.setPointerCapture(e.pointerId)
   }
 
-  const onMouseMove = (e: React.MouseEvent) => {
+  const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current
-    if (!d || drums) return
-    const { step } = cellAt(e)
-    const length = Math.max(1, Math.min(totalSteps - d.originStep, step - d.originStep + 1))
-    if (length !== d.note.length) {
-      d.note = { ...d.note, length }
-      setDraft([...track.notes, d.note])
+    const { step, row, hit, end, y } = at(e)
+    if (!d) {
+      const next = y > rollH + 2 ? 'ns-resize' : end ? 'ew-resize' : hit ? 'grab' : 'crosshair'
+      if (next !== cursor) setCursor(next)
+      return
     }
+    if (d.does === 'loud') return setDraft(loudness(d.start, y))
+    if (d.does === 'move') {
+      const start = clamp(d.from.start + step - d.step, 0, totalSteps - d.from.length)
+      const place = clamp((rowIndex.get(canon(d.from.pitch, drums)) ?? row) + row - d.row, 0, rows.length - 1)
+      const note = { ...d.from, start, pitch: place === rowIndex.get(canon(d.from.pitch, drums)) ? d.from.pitch : rows[place] }
+      if (note.start === d.note.start && note.pitch === d.note.pitch) return
+      if (note.pitch !== d.note.pitch) onPreview?.(note)
+      d.note = note
+    } else {
+      if (drums) return
+      const length = clamp(step - d.step + 1, 1, totalSteps - d.step)
+      if (length === d.note.length) return
+      d.note = { ...d.note, length }
+    }
+    setDraft(change(d.from, d.note))
   }
 
-  const finish = () => {
+  const finish = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
     drag.current = null
     setDraft(null)
-    onChange?.([...track.notes, d.note].sort((a, b) => a.start - b.start))
+    if (e.type === 'pointercancel') return
+    if (d.does === 'loud') return onChange?.(loudness(d.start, at(e).y))
+    if (d.does === 'move' && d.note === d.from) {
+      // It never went anywhere, so it was a click.
+      if (!d.roll) return onChange?.(track.notes.filter((n) => n !== d.from))
+      const { roll = 1, ...note } = d.from
+      const next = ROLLS[(ROLLS.indexOf(roll) + 1) % ROLLS.length]
+      const struck = { ...note, ...(next > 1 ? { roll: next } : {}) }
+      onPreview?.(struck)
+      return onChange?.(change(d.from, struck))
+    }
+    if (d.note !== d.from) onChange?.(change(d.from, d.note))
   }
 
   return (
     <div ref={wrap} className="roll">
       <canvas
         ref={canvas}
-        style={{ width, height, cursor: 'crosshair' }}
-        onMouseDown={onMouseDown}
-        onMouseMove={onMouseMove}
-        onMouseUp={finish}
-        onMouseLeave={finish}
+        style={{ width, height, cursor, touchAction: 'pan-y' }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finish}
+        onPointerCancel={finish}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {onChange && <p className="roll-help">Click to add a note or take it away. Drag it to move it{drums ? '' : ', or its end to stretch it'}. Shift-click strikes it several times. Pull its bar at the bottom up or down for loudness.</p>}
     </div>
   )
 }

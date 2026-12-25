@@ -68,7 +68,7 @@ export function StartScreen({ busy, progress, error, onCreate, onCancel, onPlayK
           autoFocus={window.matchMedia('(min-width: 761px)').matches}
           rows={3}
           value={text}
-          placeholder="e.g. a sleepy rainy-day beat with soft piano and brushed drums"
+          placeholder="e.g. a sleepy rainy-day beat with soft piano, or a new song with the feel of an artist you love"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {

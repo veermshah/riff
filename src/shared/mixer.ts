@@ -23,13 +23,22 @@ export interface ChannelMix {
   deess: number
   /** Low-pass corner in Hz; 0 is off. */
   highCut: number
+  /** Saturation: 0 (clean) through warm to 1 (dirty) */
+  drive: number
+  /** Spread to both sides with a slow chorus, 0..1 */
+  width: number
+  /** Worn tape: pitch that drifts and a duller top, 0..1 */
+  tape: number
+  /** Steps back each time the kick hits: 0 (off) to 1 (pumping) */
+  duck: number
 }
 
-export const FLAT: ChannelMix = { pan: 0, lowCut: 0, low: 0, mid: 0, high: 0, comp: 0, reverb: 0, delay: 0, gain: 0, gate: 0, deess: 0, highCut: 0 }
+export const FLAT: ChannelMix = { pan: 0, lowCut: 0, low: 0, mid: 0, high: 0, comp: 0, reverb: 0, delay: 0, gain: 0, gate: 0, deess: 0, highCut: 0, drive: 0, width: 0, tape: 0, duck: 0 }
 
 const LIMITS: Record<keyof ChannelMix, [number, number]> = {
   pan: [-1, 1], lowCut: [0, 400], low: [-15, 15], mid: [-15, 15], high: [-15, 15], comp: [0, 1], reverb: [0, 1], delay: [0, 1],
-  gain: [-12, 24], gate: [0, 1], deess: [0, 1], highCut: [0, 20000]
+  gain: [-12, 24], gate: [0, 1], deess: [0, 1], highCut: [0, 20000],
+  drive: [0, 1], width: [0, 1], tape: [0, 1], duck: [0, 1]
 }
 
 export function normalizeMix(raw: unknown): Partial<ChannelMix> | undefined {

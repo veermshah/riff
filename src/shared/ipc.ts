@@ -5,6 +5,7 @@ import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
 import type { PlanSongRequest, PlanSongResult } from './planSong'
 import type { ReviewSongRequest, ReviewSongResult } from './review'
+import type { SoundRequest, SoundResult } from './describeSound'
 import type { ComposeSongRequest, ComposeSongResult } from './songwriter'
 
 export interface ChatTurn {
@@ -34,6 +35,8 @@ export interface AiJobs {
   planSong: [PlanSongRequest, PlanSongResult]
   /** Measurements and lyrics to honest feedback with fixes. */
   reviewSong: [ReviewSongRequest, ReviewSongResult]
+  /** "Like …" to a description an AI band can follow. */
+  describeSound: [SoundRequest, SoundResult]
 }
 export type AiJob = keyof AiJobs
 

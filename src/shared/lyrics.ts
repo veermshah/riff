@@ -132,6 +132,7 @@ Write like a good collaborator, not a greeting card:
 - Match their craft: follow the rhyme scheme they set up (or a natural one if none), keep matching lines of a verse the same length so they sing to the same melody, and keep stresses landing in similar places.
 - Choruses should be short, repeatable and hold the song's central idea or hook; verses carry the story and specific detail; a bridge turns or reframes.
 - Prefer concrete, specific images over clichés and abstractions. Let it be singable: open vowels on long notes, no tongue-twisters.
+- If they name an artist or a song, they mean the way it is written: how close the voice stands, plain or crowded lines, how a story is told, the kind of detail, how it rhymes. Write that way in new words. Never quote or closely follow an existing lyric, and don't put the artist or their song in the text.
 - Do only what was asked. "Finish this verse" means complete the current section, not write the whole song.
 
 Return the complete lyrics as sections, including every one of their existing lines.`

@@ -264,3 +264,21 @@ describe('adding it to other apps', () => {
     expect(commands('C:\\Program Files\\Riff.exe', 'C:\\x\\b.mjs', 'win32').codex).toBe('codex mcp add riff --env ELECTRON_RUN_AS_NODE=1 -- "C:\\Program Files\\Riff.exe" C:\\x\\b.mjs')
   })
 })
+
+describe('the sound of a song', () => {
+  it('is explained, then set, mixed for each job', () => {
+    const guide = run(emptyProject(), 'writing_guide').text
+    for (const part of ['save it with set_sound', 'hat x3', 'never reuse'.replace('n', 'N'), 'kit-808', 'piano']) expect(guide).toContain(part)
+    const out = run(song(), 'set_sound', { sound: 'clean guitar,\n dry drums', parts: [{ part: 'keys', dirt: 0.4, pan: -0.5, volume: 0.5 }, { part: 'Drums', loose: 0.5, room: 5 }] })
+    expect(out.project).toMatchObject({ sound: 'clean guitar, dry drums' })
+    expect(out.project!.parts[0]).toMatchObject({ volume: 0.5, mix: { drive: 0.4, pan: -0.5 } })
+    expect(out.project!.parts[2]).toMatchObject({ feel: { loose: 0.5 }, mix: { reverb: 0.4 } })
+    expect(out.did).toBe('described the sound and set the sound of Keys and Drums')
+    refused(song(), 'set_sound', { parts: [{ part: 'Tuba' }] })
+    expect(run(song(), 'set_sound').project).toBeUndefined()
+  })
+  it('gives a new instrument a place in the mix', () => {
+    const { project } = run(song(), 'add_part', { name: 'Low', instrument: 'bass' })
+    expect(project!.parts.at(-1)!.mix).toMatchObject({ comp: 0.45 })
+  })
+})

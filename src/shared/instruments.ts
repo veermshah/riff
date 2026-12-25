@@ -23,6 +23,10 @@ interface Base<I extends string> {
   gm: number
   /** Comfortable register as MIDI note numbers: shown in the piano roll and told to the composer. */
   home: readonly [number, number]
+  /** What it is good for, in a few plain words. */
+  about?: string
+  /** One of the best-sounding ones. */
+  studio?: boolean
 }
 
 export interface SynthDef<I extends string = string> extends Base<I> { kind: 'synth' }

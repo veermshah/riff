@@ -25,7 +25,7 @@
 .backing-code code { flex: 1; min-width: 0; padding: 6px 9px; background: var(--tint); border-radius: 6px; overflow-wrap: anywhere; }
 .backing-form { padding-top: 12px; border-top: 1px dashed var(--hair); }
 .backing-style, .backing-follow { display: flex; flex-direction: column; gap: 5px; max-width: 640px; font-weight: 700; }
-.backing-style input { width: 100%; font-weight: 400; }
+.backing-style textarea { width: 100%; font-weight: 400; resize: vertical; }
 .backing-follow span { display: flex; align-items: center; gap: 10px; font-weight: 400; }
 .backing-follow input { flex: 1; min-width: 0; }
 .backing-band { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: none; }

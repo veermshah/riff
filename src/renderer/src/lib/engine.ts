@@ -50,6 +50,7 @@ export class Engine {
         console.warn('note skipped', note.pitch, err)
       }
     },
+    kick: (time) => this.board.duck(time, 60 / this.song!.bpm),
     clip: (lane, clip, time, offset, length) => this.playClip(lane, clip, time, offset, length),
     step: (step, time) => {
       if (this.metronome && step % 4 === 0) this.click(step % 16 === 0, time)
@@ -208,6 +209,7 @@ export class Engine {
     this.seq.stop()
     for (const lane of this.sources.keys()) this.stopLane(lane)
     for (const { voice } of this.voices.values()) voice.hush()
+    this.board.unduck()
   }
 
   private changed() {

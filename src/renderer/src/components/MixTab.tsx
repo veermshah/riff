@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStudio } from '../hooks/studio'
 import { useMixCheck } from '../hooks/useMixCheck'
+import { balanceLevels } from '../lib/balance'
 import { audible } from '../lib/board'
 import '../styles/mix.css'
 import { FeedbackPanel } from './FeedbackPanel'
@@ -10,7 +11,7 @@ import { Strip, toFader, type Item } from './mix/Strip'
 
 /** Levels, tone, space and the final master. */
 export function MixTab() {
-  const { project, player, edit, selected } = useStudio()
+  const { project, player, edit, selected, latest, work, working } = useStudio()
   const items: Item[] = [...project.lanes.map((x) => ({ kind: 'lane' as const, x })), ...project.parts.map((x) => ({ kind: 'part' as const, x }))]
   const [open, setOpen] = useState<string | null>(items.some((i) => i.x.id === selected && i.kind === 'lane') ? selected : null)
   const [mastered, setMastered] = useState(false)
@@ -52,6 +53,19 @@ export function MixTab() {
     setMastered(on)
   }
 
+  const level = () => work('Listening to each instrument…', async (control) => {
+    const song = latest.current
+    const set = new Map((await balanceLevels(song, undefined, control)).parts.map((x) => [x.id, x]))
+    // Only the levels: anything else may have been changed while Riff was listening.
+    edit((p) => ({ ...p, parts: p.parts.map((x) => {
+      const to = set.get(x.id)
+      if (!to) return x
+      const { gain: _g, ...mix } = x.mix ?? {}
+      return { ...x, volume: to.volume, mix: { ...mix, ...(to.mix?.gain ? { gain: to.mix.gain } : {}) } }
+    }) }))
+    return 'Levels set. Undo brings the old ones back.'
+  }, true)
+
   return (
     <>
       <MasterPanel mix={mix} mastered={mastered} onMastered={(on) => void listen(on)} />
@@ -59,6 +73,12 @@ export function MixTab() {
         <main className="arrange">
           {project.bandMuted && project.parts.length > 0 && (
             <p className="mix-note">The instruments are switched off for the whole song. <button className="link" onClick={() => edit((p) => ({ ...p, bandMuted: false }))}>Switch them on</button></p>
+          )}
+          {project.parts.length > 1 && (
+            <div className="setup-row mix-balance">
+              <button disabled={!!working} onClick={() => void level()}>Balance the instruments</button>
+              <span>Riff plays each one alone, measures it and sets its level. Your voice and other settings stay as they are.</span>
+            </div>
           )}
           {items.length ? (
             <div className="strips">

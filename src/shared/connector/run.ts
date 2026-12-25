@@ -3,15 +3,17 @@
 // request that can't be done as a whole changes nothing.
 
 import { creditAi } from '../backing'
+import { jobOf, normalizeWish, startingSound } from '../finish'
 import { instrumentDef, isInstrument } from '../instruments'
 import { ideaText, normalizeIdea, normalizeIdeaSections } from '../planner'
 import { applyIdea, canLayOut } from '../planSong'
 import {
-  MAX_BARS, MAX_PARTS, MAX_SECONDS, MAX_SLOTS, addSection, hasRoom, isBlank, kindOf, layout, newSection, newSlot, normalizeProject, relayout, songSeconds, updateSection,
+  MAX_BARS, MAX_PARTS, MAX_SOUND, MAX_SECONDS, MAX_SLOTS, addSection, hasRoom, isBlank, kindOf, layout, newSection, newSlot, normalizeProject, relayout, songSeconds, updateSection,
   type Part, type Project, type Section
 } from '../project'
 import { STEPS_PER_BAR, clamp, cleanNotes, midiToPitch, newId, type Note } from '../song'
 import { describeSong } from '../songwriter'
+import { CRAFT, FEEL_GUIDE, instrumentGuide } from '../style'
 import { describeRoom, isFast, lyricRoom, singPlan } from '../singPlan'
 import type { ToolAnswer } from '../connectorCalls'
 
@@ -51,7 +53,7 @@ const range = (part: Part) => {
   return d.role === 'drums' ? 'It uses drum names as pitches.' : `It sounds best from ${midiToPitch(d.home[0])} to ${midiToPitch(d.home[1])}.`
 }
 
-const noteText = (n: Note) => `${n.pitch} ${n.start} ${n.length} ${+n.velocity.toFixed(2)}`
+const noteText = (n: Note) => `${n.pitch}${n.roll ? `x${n.roll}` : ''} ${n.start} ${n.length} ${+n.velocity.toFixed(2)}`
 
 function readSong(p: Project): string {
   const about = isBlank(p)
@@ -120,7 +122,9 @@ function makePart(p: Project, name: unknown, instrument: unknown, volume?: unkno
   if (!isInstrument(instrument)) throw new Refusal(`"${line(String(instrument ?? ''), 40)}" is not a sound Riff has. Pick one from the list in this tool's schema.`)
   if (p.parts.some((x) => same(x.name, clean))) throw new Refusal(`There is already an instrument called "${clean}".`)
   if (p.parts.length >= MAX_PARTS) throw new Refusal(`The song already has ${MAX_PARTS} instruments, which is the most Riff holds.`)
-  return { id: newId(), name: clean, instrument, volume: typeof volume === 'number' && Number.isFinite(volume) ? clamp(volume, 0, 1) : 0.8, muted: false, locked: false }
+  // It starts out mixed for its job, next to the others that do the same.
+  const seat = p.parts.filter((x) => jobOf(x) === jobOf({ name: clean, instrument })).length
+  return { id: newId(), name: clean, instrument, ...startingSound({ name: clean, instrument }, {}, undefined, seat), volume: typeof volume === 'number' && Number.isFinite(volume) ? clamp(volume, 0, 1) : 0.8, muted: false, locked: false }
 }
 
 function writeSection(p: Project, args: Args): Outcome {
@@ -181,6 +185,31 @@ function writeSection(p: Project, args: Args): Outcome {
   return { ok: true, project: next, did: `wrote ${joined(written)} in the ${section.name}`, text: `Wrote "${section.name}", ${section.bars} bars. ${report.join('; ')}.${place}` }
 }
 
+function setSound(p: Project, args: Args): Outcome {
+  const did: string[] = []
+  let next = p
+  if (args.sound !== undefined) {
+    const sound = line(words(args, 'sound', 1000), MAX_SOUND)
+    if (sound !== p.sound) did.push('described the sound')
+    next = { ...next, sound }
+  }
+  const given = Array.isArray(args.parts) ? args.parts.filter((x): x is Args => !!x && typeof x === 'object') : []
+  const report: string[] = []
+  for (const g of given) {
+    const label = typeof g.part === 'string' ? g.part : ''
+    const part = next.parts.find((x) => same(x.name, label))
+    if (!part) throw new Refusal(`There is no instrument called "${line(label, 40)}". The instruments are ${listed(p.parts.map((x) => x.name))}. Nothing was changed.`)
+    const notes = next.sections.flatMap((s) => s.notes[part.id] ?? [])
+    const { mix: _m, feel: _f, ...plain } = part
+    const volume = typeof g.volume === 'number' && Number.isFinite(g.volume) ? clamp(g.volume, 0, 1) : part.volume
+    next = { ...next, parts: next.parts.map((x) => (x.id === part.id ? { ...plain, volume, ...startingSound(part, normalizeWish(g), notes) } : x)) }
+    report.push(part.name)
+  }
+  if (report.length) did.push(`set the sound of ${joined(report)}`)
+  if (!did.length) return { ok: true, text: 'Nothing to change. Give a "sound", or "parts" with their settings.' }
+  return { ok: true, project: next, did: did.join(' and '), text: `Done.${report.length ? ` Set ${report.join(', ')}.` : ''}${next.sound ? ` The sound: ${next.sound}` : ''}` }
+}
+
 /** Lines the musician won't be able to sing in time, so the assistant can shorten them. */
 function tooFast(p: Project): string {
   const lines = [...new Map(singPlan(p).filter(isFast).map((l) => [l.text, l])).values()].slice(0, 8)
@@ -191,9 +220,13 @@ function tooFast(p: Project): string {
 
 function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'read_song') return { ok: true, text: readSong(p) }
+  if (tool === 'writing_guide') {
+    return { ok: true, text: `${FEEL_GUIDE.replace('Fill in "sound" first. It is', 'Decide on the sound first and save it with set_sound. It is')}\n\n${CRAFT}\n\nInstruments by id (name, comfortable range, what it is good for; * marks the best-sounding ones and isn't part of the id):\n${instrumentGuide()}` }
+  }
   if (tool === 'read_section') return { ok: true, text: readSection(p, args) }
   if (tool === 'set_song') return setSong(p, args)
   if (tool === 'write_section') return writeSection(p, args)
+  if (tool === 'set_sound') return setSound(p, args)
   if (tool === 'write_lyrics') {
     // Line breaks stay; other control characters have no business in lyrics.
     const lyrics = words(args, 'lyrics', 20000).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '')
