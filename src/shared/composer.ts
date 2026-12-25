@@ -4,7 +4,7 @@ import { NOTE_SCHEMA } from './noteSchema'
 import type { ComposeRequest, ComposeResult } from './ipc'
 import { CRAFT, instrumentGuide } from './style'
 
-export { NOTE_SCHEMA }
+export { NOTE_SCHEMA, instrumentGuide }
 export const DEFAULT_MODEL = 'claude-opus-5-6'
 
 // JSON schema for structured output. Numeric ranges live in descriptions
