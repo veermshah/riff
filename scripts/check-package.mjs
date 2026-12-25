@@ -51,6 +51,9 @@ for (const dir of folders) {
   need(paths.filter((p) => p.endsWith('.wasm')).length === 1, `${where}: expected one .wasm file, found ${paths.filter((p) => p.endsWith('.wasm')).join(', ') || 'none'}`)
   for (const file of ['LICENSE.txt', 'third-party-notices.txt']) need(existsSync(join(dir, file)), `${where}: ${file} is missing`)
 
+  // Builds that try out updating look for new versions on this computer. They must never be released.
+  need(!asar.files.some((f) => /^out\/main\/.*\.m?js$/.test(f.path) && /TRYING = "http/.test(f.text())), `${where}: this build updates itself from the computer it was tried on`)
+
   // The main process has no node_modules to fall back on.
   for (const f of asar.files.filter((f) => /^out\/main\/.*\.m?js$/.test(f.path))) {
     for (const [, name] of f.text().matchAll(/^\s*import\s(?:[^'"\n]*\sfrom\s)?["']([^'"\n]+)["'];?$/gm)) {

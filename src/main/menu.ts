@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { MenuPick } from '@shared/appShell'
 import { REPO_URL } from '@shared/downloads'
 import { emit } from './desktop'
-import { looksDaily, openDownloads, setLooksDaily } from './newVersion'
+import { staysCurrent, openDownloads, setStaysCurrent } from './newVersion'
 import { askForProject } from './openFiles'
 
 /** The application menu. On macOS, copy and paste in text fields only work because it has them. */
@@ -12,8 +12,8 @@ export function setMenu() {
   const line: MenuItemConstructorOptions = { type: 'separator' }
   const pick = (what: MenuPick) => () => emit('menu:pick', what)
   const newVersion: MenuItemConstructorOptions[] = [
-    { label: 'Check for a new version…', click: openDownloads },
-    { label: 'Look for new versions every day', type: 'checkbox', checked: looksDaily(), click: (item) => setLooksDaily(item.checked) }
+    { label: 'See all versions…', click: openDownloads },
+    { label: 'Keep Riff up to date', type: 'checkbox', checked: staysCurrent(), click: (item) => setStaysCurrent(item.checked) }
   ]
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([
