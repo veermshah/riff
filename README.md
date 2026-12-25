@@ -73,7 +73,7 @@ The **Release** tab takes a finished song to Spotify, YouTube and SoundCloud wit
 
 ## An account, if you want one
 
-Riff works without an account. A free one keeps your songs, lyrics, release details and notebook the same on all your computers, and if you change a song in two places it keeps both versions. Recordings, covers, legal names, keys and sign-ins stay on the computer they were made on. You can download everything, or delete the account, at any time.
+Riff works without an account. A free one keeps your songs, lyrics, release details and notebook the same on all your computers, and if you change a song in two places it keeps both versions. Recordings, covers, legal names, keys and sign-ins stay on the computer they were made on. Synced songs are private to your account but not end-to-end encrypted, so whoever runs the server could read them. You can download everything at any time. Deleting the account clears its songs and notes at once; the email and password stay until whoever runs the server removes them.
 
 To move a song with its recordings, use **Export > Save project file**.
 
