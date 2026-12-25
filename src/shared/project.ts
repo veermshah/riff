@@ -7,6 +7,7 @@
 
 import { addCredits, writers, NO_AI, normalizeCredits, normalizeSource, type AiCredits, type AiSource } from './backing'
 import { DEFAULT_MASTER, normalizeMaster, type MasterSettings } from './master'
+import { normalizeStudy, type Study } from './study'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { normalizeIdea, type SongIdea } from './planner'
 import { normalizeRelease, type ReleaseInfo } from './release'
@@ -119,6 +120,8 @@ export interface Project {
   ai?: AiCredits
   /** What it should sound like, in words: for whoever writes next, and for the AI band. */
   sound?: string
+  /** What was looked up about music the musician named. */
+  study?: Study
   /** Earlier versions of rewritten parts, by part (versions.ts). */
   versions?: Record<string, PartVersions>
 }
@@ -437,9 +440,10 @@ export function adoptRewrite(p: Project, written: Project, given: Project = p): 
   // Singing can't follow a new tempo or key.
   const sung = p.lanes.some((l) => l.clips.length)
   const sound = p.sound === given.sound ? written.sound : p.sound
+  const study = p.study === given.study || sameValue(p.study, given.study) ? written.study : p.study
   const versions = Object.fromEntries(Object.entries({ ...p.versions, ...written.versions }).filter(([id]) => find(parts, id)))
   return {
-    ...placed, parts, ...(sound ? { sound } : {}), ...(Object.keys(versions).length ? { versions } : {}), title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
+    ...placed, parts, ...(sound ? { sound } : {}), ...(study ? { study } : {}), ...(Object.keys(versions).length ? { versions } : {}), title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
     ...(written.ai?.notes ? { ai: addCredits(p.ai, 'notes', writers(written.ai)) } : {})
   }
 }
@@ -741,6 +745,7 @@ export function normalizeProject(raw: unknown): Project {
   const idea = normalizeIdea(r.idea)
   const ai = normalizeCredits(r.ai)
   const sound = typeof r.sound === 'string' ? r.sound.replace(/\s+/g, ' ').trim().slice(0, MAX_SOUND) : ''
+  const study = normalizeStudy(r.study)
   const rawVersions = (r.versions && typeof r.versions === 'object' ? r.versions : {}) as Record<string, unknown>
   const versions = Object.fromEntries(parts.flatMap((part): [string, PartVersions][] => {
     const id = savedAs.get(part.id)!
@@ -764,7 +769,7 @@ export function normalizeProject(raw: unknown): Project {
     version: 2, id: str(r.id, uniqueId('song'), 60), title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, lyrics: base.lyrics,
     sections, slots, parts, lanes, bandMuted: r.bandMuted === true,
     master: normalizeMaster(r.master), release: normalizeRelease(r.release), ...(idea ? { idea } : {}), ...(ai ? { ai } : {}),
-    ...(sound ? { sound } : {}), ...(Object.keys(versions).length ? { versions } : {})
+    ...(sound ? { sound } : {}), ...(study ? { study } : {}), ...(Object.keys(versions).length ? { versions } : {})
   }
 }
 

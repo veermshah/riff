@@ -15,8 +15,10 @@ import { ideaContext } from './lyrics'
 import type { NoteText } from './notes'
 import { FINISH_SCHEMA, jobOf, normalizeWish, startingSound, type Job, type Wish } from './finish'
 import { ideaText } from './planner'
-import { withoutNames } from './names'
+import { namesSomeone, withoutNames } from './names'
 import { CRAFT, FEEL_GUIDE, instrumentGuide, namesIn, SOUND_SCHEMA, soundText } from './style'
+import { studyText, type Study } from './study'
+import { studyMusic } from './studyMusic'
 import { countSyllables } from './syllables'
 import { keepVersion } from './versions'
 import { isMelodyPart } from './vocals/tune'
@@ -340,7 +342,7 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
   const mine = p.parts.filter((x) => x.locked && section.notes[x.id]?.length)
   const shared = [
     `The musician asked: ${prompt}`,
-    planText(p, plan) + lyricsBlock(p),
+    planText(p, plan) + lyricsBlock(p) + (p.study ? `\n\n${studyText(p.study)}` : ''),
     ...done.map((s) => `Already written, "${s.name}" (${s.bars} bars):\n${notesJson(p, s)}`)
   ].join('\n\n')
   const lockedNotes = mine.length ? `\n\nLOCKED parts in this section, already there:\n${JSON.stringify(mine.map((x) => ({ instrument: x.name, notes: spelled(section.notes[x.id]) })))}` : ''
@@ -372,21 +374,37 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
   return { ok: true, notes }
 }
 
+/**
+ * Real facts about the music the request names, before anything is written. A
+ * new song always gets the chance; later only when something new is named.
+ */
+async function lookUp(ai: AiContext, p: Project, prompt: string, stage: OnStage): Promise<Study | undefined> {
+  if (!isBlank(p) && !namesSomeone(prompt)) return p.study
+  stage(namesSomeone(prompt) ? 'Looking up the music you named' : 'Getting ready')
+  // Without it the song still gets written, from what the AI remembers.
+  return (await studyMusic(ai, prompt).catch(() => undefined)) ?? p.study
+}
+
+const looked = (now?: Study, before?: Study) => (now?.songs.length && now !== before
+  ? ` I looked up ${now.songs.length === 1 ? `"${now.songs[0].title}"` : `${now.songs.length} songs`}${now.about ? ` (${now.about})` : ''} first; what I found is below.` : '')
+
 /** Plan the song, then write what the plan asks for. */
 async function composeWhole(ai: AiContext, req: ComposeSongRequest, stage: OnStage): Promise<ComposeSongResult> {
+  const study = await lookUp(ai, req.project, req.prompt, stage)
+  if (ai.signal?.aborted) return { ok: false, error: 'Cancelled.' }
   stage('Planning the song')
-  const p = req.project
+  const p: Project = study ? { ...req.project, study } : req.project
   const notes = p.idea ? ideaContext(undefined, req.notes ?? []) : ''
   const fresh = laidOut(p) ? '\n\nNothing is composed yet. The musician planned these sections, so write all of them and keep their names, their order and the title. Tempo, key and instruments are yours to choose.' : ''
   const planned = await callJson(ai, {
     system: PLAN_SYSTEM,
-    messages: [...turns(req.history), { role: 'user', content: `${notes}Current song:\n${describeSong(p)}${lyricsBlock(p)}${fresh}\n\nRequest: ${req.prompt}` }],
+    messages: [...turns(req.history), { role: 'user', content: `${notes}Current song:\n${describeSong(p)}${lyricsBlock(p)}${fresh}${study ? `\n\n${studyText(study)}` : ''}\n\nRequest: ${req.prompt}` }],
     schema: PLAN_SCHEMA as unknown as Record<string, unknown>
   })
   if (!planned.ok) return planned
-  const plan = normalizePlan(planned.data, req.project)
+  const plan = normalizePlan(planned.data, p)
   if (!plan.sections.length || !plan.parts.length) return { ok: false, error: 'The plan came back empty. Try again.' }
-  return writePlan(ai, req.project, plan, req.prompt, stage)
+  return writePlan(ai, p, { ...plan, message: plan.message + looked(study, req.project.study) }, req.prompt, stage)
 }
 
 const GUIDE = 'Vocal'
@@ -499,6 +517,8 @@ async function writePlan(ai: AiContext, was: Project, plan: SongPlan, prompt: st
 async function composeOne(ai: AiContext, req: ComposeSongRequest, stage: OnStage): Promise<ComposeSongResult> {
   const p = req.project
   const section = p.sections.find((s) => s.id === req.section) ?? p.sections[0]
+  const study = await lookUp(ai, p, req.prompt, stage)
+  if (ai.signal?.aborted) return { ok: false, error: 'Cancelled.' }
   stage(`Writing the ${section.name}`)
   const loop = loopOf(p, section.id)
   const others = p.sections.filter((s) => s.id !== section.id)
@@ -507,7 +527,7 @@ async function composeOne(ai: AiContext, req: ComposeSongRequest, stage: OnStage
     : ''
   const res = await compose(ai, {
     prompt: req.prompt, song: loop, history: req.history, lockedTrackIds: loop.tracks.filter((t) => t.locked).map((t) => t.id)
-  }, context)
+  }, [context, study && studyText(study)].filter(Boolean).join('\n\n'))
   if (!res.ok) return res
   // Instruments that are new here start out mixed, like the ones in a planned song.
   const seats: Record<Job, number> = { drums: 0, bass: 0, chords: 0, pad: 0, color: 0, guide: 0 }
@@ -516,7 +536,7 @@ async function composeOne(ai: AiContext, req: ComposeSongRequest, stage: OnStage
     return p.parts.some((x) => x.id === t.id) ? t : { ...t, ...startingSound(t, {}, t.notes, seat) }
   })
   const next = applyLoop(p, section.id, { ...res.song, tracks }, others.length ? 'here' : 'everywhere')
-  return { ok: true, project: normalizeProject(dropSilentParts(next)), message: res.message }
+  return { ok: true, project: normalizeProject({ ...dropSilentParts(next), ...(study ? { study } : {}) }), message: res.message + looked(study, p.study) }
 }
 
 /** Plans refer to sections by name, so every section needs its own. */

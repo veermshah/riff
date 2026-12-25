@@ -221,7 +221,7 @@ function tooFast(p: Project): string {
 function change(p: Project, tool: string, args: Args): Outcome {
   if (tool === 'read_song') return { ok: true, text: readSong(p) }
   if (tool === 'writing_guide') {
-    return { ok: true, text: `${FEEL_GUIDE.replace('Fill in "sound" first. It is', 'Decide on the sound first and save it with set_sound. It is')}\n\n${CRAFT}\n\nInstruments by id (name, comfortable range, what it is good for; * marks the best-sounding ones and isn't part of the id):\n${instrumentGuide()}` }
+    return { ok: true, text: `When the musician names an artist or a song and you can search the web, look up the tempo, key, chords and form of a few fitting songs first, and work from what they share.\n\n${FEEL_GUIDE.replace('Fill in "sound" first. It is', 'Decide on the sound first and save it with set_sound. It is')}\n\n${CRAFT}\n\nInstruments by id (name, comfortable range, what it is good for; * marks the best-sounding ones and isn't part of the id):\n${instrumentGuide()}` }
   }
   if (tool === 'read_section') return { ok: true, text: readSection(p, args) }
   if (tool === 'set_song') return setSong(p, args)

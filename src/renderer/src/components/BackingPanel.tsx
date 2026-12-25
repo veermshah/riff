@@ -144,7 +144,7 @@ function Versions({ lane }: { lane: Lane }) {
 }
 
 function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => void }) {
-  const { project, player, backing, settings, withAi } = useStudio()
+  const { project, edit, player, backing, settings, withAi } = useStudio()
   const { status, check } = useStatus(true)
   const [where, setWhere] = useState<Where>(() => (store.get('riff.backing.where') === 'huggingface' ? 'huggingface' : 'computer'))
   const [what, setWhat] = useState<What>('follow')
@@ -167,13 +167,14 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
   const describe = async (): Promise<string | null> => {
     setDescribing(true)
     setProblem('')
-    const res = await api.ai('describeSound', { prompt: style.trim(), song: songLine(project) }).catch((err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+    const res = await api.ai('describeSound', { prompt: style.trim(), song: songLine(project), study: project.study }).catch((err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
     setDescribing(false)
     if (!res.ok) {
       setProblem(res.error)
       return null
     }
     setStyle(res.sound)
+    if (res.study && res.study !== project.study) edit((p) => ({ ...p, study: res.study }))
     return res.sound
   }
   const make = async (e: FormEvent) => {
@@ -227,7 +228,7 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
               <div className="setup-row">
                 <button type="button" disabled={busy || !style.trim()} onClick={() => withAi(() => void describe())}>Describe it for the band</button>
                 <span className="backing-note" role="status">
-                  {describing ? <><span className="spinner" /> Working out what that sounds like…</>
+                  {describing ? <><span className="spinner" /> Looking up what makes that sound…</>
                     : namesSomeone(style) ? 'The band knows sounds, not names. Riff turns this into a description of the feel first.'
                     : 'Type “like” and an artist or a song, and Riff describes that feel for the band. You can change the words after.'}
                 </span>

@@ -43,7 +43,7 @@ Riff itself costs nothing and has no paid parts. An Anthropic API key is billed 
 
 **Notebook.** Keep thoughts, lines and voice memos, or import text, Markdown and Word files. Pick some notes and Riff plans a song from them, with your own words marked as yours. Hum an idea and it becomes a melody in your song's key.
 
-**A song with a feel.** Say what you want in your own words, including "something like" an artist or a song you love. Riff works out what makes that music feel the way it does (the tempo, where the drums sit, the bass, the chords, the texture, the room) and writes a new song that way: never someone else's melody or words, and no names in the result. New songs come in already mixed, with every instrument's level set by measuring it.
+**A song with a feel.** Say what you want in your own words, including "something like" an artist or a song you love. Riff looks up their songs on the web first (tempo, key, chords, form, how they are played), shows you what it found and where, and writes a new song that way: never someone else's melody or words, and no names in the result. New songs come in already mixed, with every instrument's level set by measuring it.
 
 **Change anything.** Every note can be moved, stretched, rolled or made louder. Ask for one instrument to be busier, simpler or different and flip between its versions. In **Mix**, make a part looser or tighter, ahead of the beat or behind it, softer or harder, and give it grit, old tape, width, or a step back under the kick.
 
