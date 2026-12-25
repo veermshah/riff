@@ -5,6 +5,7 @@ import type { AiProgress, Settings } from '@shared/ipc'
 import type { ComposeSongRequest, ComposeSongResult } from '@shared/songwriter'
 import { adoptRewrite, type Project } from '@shared/project'
 import { api } from '../lib/api'
+import { balanceLevels } from '../lib/balance'
 import { loadSong, saveSong } from '../lib/library'
 import { notesOf } from '../lib/notebook'
 import type { Edit, Turn } from './useProject'
@@ -36,7 +37,13 @@ interface Args {
   onDone: (project: Project) => void
 }
 
-export type SongAsk = Pick<ComposeSongRequest, 'section' | 'task'>
+export type SongAsk = Pick<ComposeSongRequest, 'section' | 'task' | 'part'>
+
+/** Instruments that are new in a song come in at the right level. If that can't be measured, the song is still fine to hear. */
+async function leveled(given: Project, written: Project): Promise<Project> {
+  const fresh = written.parts.filter((x) => !given.parts.some((o) => o.id === x.id)).map((x) => x.id)
+  return fresh.length ? balanceLevels(written, fresh).catch(() => written) : written
+}
 
 // Rewrites under way, by song. They outlive the screen: open another song in
 // the meantime and the result still lands where it belongs.
@@ -60,6 +67,8 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
   const [busy, setBusy] = useState(false)
   /** Finished, but someone is singing. */
   const [held, setHeld] = useState(false)
+  /** Written, and being mixed. */
+  const [mixing, setMixing] = useState(false)
   const progress = useAiProgress('composeSong', busy)
   const now = useRef({ turns, settings, onDone, onNeedSetup, whenIdle })
   now.current = { turns, settings, onDone, onNeedSetup, whenIdle }
@@ -100,8 +109,13 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
     const job = notesOf(given.idea).then((notes) => api.ai('composeSong', { prompt, project: given, history, notes, ...ask }))
       .catch((err): ComposeSongResult => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
       .then(async (res) => {
+        if (res.ok) {
+          setMixing(true)
+          res = { ...res, project: await leveled(given, creditAi(res.project, 'notes', await by)) }
+          setMixing(false)
+        }
         if (jobs.get(given.id) === job) jobs.delete(given.id)
-        await land(given, res.ok ? { ...res, project: creditAi(res.project, 'notes', await by) } : res)
+        await land(given, res)
         return res.ok
       })
     jobs.set(given.id, job)
@@ -109,5 +123,5 @@ export function useComposer({ latest, edit, turns, setTurns, settings, whenIdle,
   }, [latest, setTurns])
 
   const cancel = useCallback(() => void api.cancelAi('composeSong'), [])
-  return { busy, held, progress, send, cancel }
+  return { busy, held, progress: mixing ? { job: 'composeSong' as const, chars: 0, stage: 'Setting the levels' } : progress, send, cancel }
 }

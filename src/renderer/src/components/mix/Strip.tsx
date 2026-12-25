@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { fitVoice } from '@shared/dsp/fitVoice'
+import { STRAIGHT, type Feel } from '@shared/feel'
 import { laneMix, partMix, presetOf, VOCAL_PRESETS, type ChannelMix, type VocalPreset } from '@shared/mixer'
 import type { Lane, Part } from '@shared/project'
 import { useStudio } from '../../hooks/studio'
@@ -25,6 +26,7 @@ const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).
 const share = (v: number) => (v <= 0 ? 'off' : `${Math.round(v * 100)}%`)
 const hertz = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, '')} kHz` : `${Math.round(v)} Hz`)
 const volume = (v: number) => (v <= 0.001 ? 'silent' : `${(20 * Math.log10(v)).toFixed(1).replace('-', '−')} dB`)
+const leaning = (v: number, below: string, above: string) => (Math.abs(v) < 0.03 ? 'even' : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? below : above}`)
 const side = (v: number) => (Math.abs(v) < 0.03 ? 'middle' : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'left' : 'right'}`)
 
 /** One channel: level, place, mute and solo, with the rest of its sound a click away. */
@@ -37,14 +39,15 @@ export function Strip({ item, heard, open, onOpen, bar }: Props) {
   const fresh = useRef(true)
   const start = () => { fresh.current = true }
 
-  const update = (patch: { volume?: number; muted?: boolean; mix?: Partial<ChannelMix> }, undoable = true) => edit((p) => (item.kind === 'part'
+  const update = (patch: { volume?: number; muted?: boolean; mix?: Partial<ChannelMix>; feel?: Partial<Feel> }, undoable = true) => edit((p) => (item.kind === 'part'
     ? { ...p, parts: p.parts.map((o) => (o.id === x.id ? { ...o, ...patch } : o)) }
     : { ...p, lanes: p.lanes.map((o) => (o.id === x.id ? { ...o, ...patch } : o)) }), undoable)
   const drag = (patch: Parameters<typeof update>[0]) => {
     update(patch, fresh.current)
     fresh.current = false
   }
-  const changed = (Object.keys(plain) as (keyof ChannelMix)[]).some((k) => k !== 'pan' && mix[k] !== plain[k])
+  const feel = item.kind === 'part' ? item.x.feel : undefined
+  const changed = !!feel || (Object.keys(plain) as (keyof ChannelMix)[]).some((k) => k !== 'pan' && mix[k] !== plain[k])
   const preset = voice ? presetOf(mix) : undefined
   const ink = item.kind === 'part' ? colorFor(item.x.instrument) : voice ? '#ffcbe6' : '#ffe08a'
 
@@ -82,7 +85,8 @@ export function Strip({ item, heard, open, onOpen, bar }: Props) {
         <div className="strip-sound">
           {voice && <Presets lane={x as Lane} current={preset} changed={changed} onMix={(m) => update({ mix: m })} />}
           <Sound mix={mix} plain={plain} bpm={project.bpm} audio={item.kind === 'lane'} onChange={(patch, first) => update({ mix: { ...x.mix, ...patch } }, first)} />
-          {changed && !voice && <button className="link strip-reset" onClick={() => update({ mix: x.mix?.pan ? { pan: x.mix.pan } : undefined })}>Back to how it was</button>}
+          {item.kind === 'part' && <Playing feel={{ ...STRAIGHT, ...feel }} onChange={(patch, first) => update({ feel: { ...feel, ...patch } }, first)} />}
+          {changed && !voice && <button className="link strip-reset" onClick={() => update({ mix: x.mix?.pan ? { pan: x.mix.pan } : undefined, feel: undefined })}>Plain: no effects, straight from the grid</button>}
         </div>
       )}
     </div>
@@ -142,7 +146,29 @@ function Sound({ mix, plain, bpm, audio, onChange }: { mix: ChannelMix; plain: C
         <legend>Space</legend>
         {knob('reverb', 'Reverb', 'Puts it in a room. More sounds further away.', 0, 1, 0.01, share)}
         {knob('delay', 'Echo', `Repeats in time with the song, every ${(45 / bpm).toFixed(2)} seconds.`, 0, 1, 0.01, share)}
+        {knob('width', 'Width', 'Spreads it to both sides with a slow chorus.', 0, 1, 0.01, share)}
+      </fieldset>
+      <fieldset>
+        <legend>Color</legend>
+        {knob('drive', 'Grit', 'Warm at first, then dirty.', 0, 1, 0.01, share)}
+        {knob('tape', 'Old tape', 'Pitch that drifts a little and a duller top.', 0, 1, 0.01, share)}
+        {knob('duck', 'Duck under the kick', 'Steps back each time the kick hits, so both come through.', 0, 1, 0.01, share)}
       </fieldset>
     </div>
+  )
+}
+
+/** How the part is played. The notes themselves stay where they are. */
+function Playing({ feel, onChange }: { feel: Feel; onChange: (patch: Partial<Feel>, first: boolean) => void }) {
+  const knob = (key: keyof Feel, label: string, hint: string, min: number, show: (v: number) => string) => (
+    <Slider label={label} hint={hint} value={feel[key]} min={min} max={1} step={0.01} show={show} normal={0} onChange={(v, first) => onChange({ [key]: v }, first)} />
+  )
+  return (
+    <fieldset className="strip-playing">
+      <legend>Playing</legend>
+      {knob('loose', 'Looseness', 'Small differences in timing and touch, like a real player.', 0, (v) => (v < 0.01 ? 'tight' : share(v)))}
+      {knob('late', 'Timing', 'Ahead sounds eager, behind sounds laid back.', -1, (v) => (Math.abs(v) < 0.03 ? 'on the beat' : `${Math.round(Math.abs(v) * 28)} ms ${v < 0 ? 'ahead' : 'behind'}`))}
+      {knob('force', 'Touch', 'How hard it is played.', -1, (v) => leaning(v, 'softer', 'harder'))}
+    </fieldset>
   )
 }

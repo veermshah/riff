@@ -3,6 +3,7 @@ import { instrumentGroups, isDrumKit } from '@shared/instruments'
 import { colorFor } from '../lib/colors'
 import { usePlayStep, type Player } from '../hooks/usePlayer'
 import { CloseIcon, LockIcon, PlayIcon, UnlockIcon } from './Icons'
+import { PartChange } from './PartChange'
 import { PianoRoll } from './PianoRoll'
 
 interface Props {
@@ -52,7 +53,7 @@ export function TrackRow({ track, bars, player, selected, soloed, onSelect, onUp
           {GROUPS.map((g) => (
             <optgroup key={g.category} label={g.category}>
               {g.items.map((d) => (
-                <option key={d.id} value={d.id}>{d.label}</option>
+                <option key={d.id} value={d.id} title={d.about}>{d.label}</option>
               ))}
             </optgroup>
           ))}
@@ -93,13 +94,16 @@ export function TrackRow({ track, bars, player, selected, soloed, onSelect, onUp
         </div>
       </div>
       {selected ? (
-        <PianoRoll
-          track={track}
-          bars={bars}
-          playStep={playStep}
-          onChange={(notes) => onUpdate({ notes })}
-          onPreview={onPreview}
-        />
+        <>
+          <PartChange part={track} />
+          <PianoRoll
+            track={track}
+            bars={bars}
+            playStep={playStep}
+            onChange={(notes) => onUpdate({ notes })}
+            onPreview={onPreview}
+          />
+        </>
       ) : (
         <div onClick={onSelect}>
           <PianoRoll track={track} bars={bars} playStep={playStep} compact />

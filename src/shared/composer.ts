@@ -1,9 +1,8 @@
 import { callStructured, type AiContext } from './claude'
-import { DRUM_SOUNDS, INSTRUMENTS, STEPS_PER_BAR, midiToPitch, normalizeSong, spelled, type Song, type Track } from './song'
-import { instrumentGroups } from './instruments'
+import { DRUM_SOUNDS, INSTRUMENTS, STEPS_PER_BAR, normalizeSong, spelled, type Song, type Track } from './song'
 import { NOTE_SCHEMA } from './noteSchema'
 import type { ComposeRequest, ComposeResult } from './ipc'
-import { CRAFT } from './style'
+import { CRAFT, instrumentGuide } from './style'
 
 export { NOTE_SCHEMA }
 export const DEFAULT_MODEL = 'claude-opus-5-6'
@@ -47,19 +46,6 @@ export const SONG_RESPONSE_SCHEMA = {
     }
   }
 } as const
-
-/** The instrument list as the composer sees it: id, name, comfortable range and what it is good for, by family. The best ones have a star, which isn't part of the id. */
-export function instrumentGuide(): string {
-  return instrumentGroups()
-    .map(
-      (g) =>
-        `  ${g.category}: ` +
-        g.items
-          .map((d) => `${d.id}${d.studio ? '*' : ''} (${[d.label, ...(d.role === 'drums' ? [] : [`${midiToPitch(d.home[0])}-${midiToPitch(d.home[1])}`]), ...(d.about ? [d.about] : [])].join(', ')})`)
-          .join('; ')
-    )
-    .join('\n')
-}
 
 const SYSTEM_PROMPT = `You are the composer inside Riff, a desktop loop studio. A musician describes what they want and you write or revise a looping multi-track pattern.
 

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import type { AiTask } from '@shared/backing'
 import { bandLane, ENDING, hearBefore, hearVersion, missingEnd, nameOf, versionsOf, type VersionGroup } from '@shared/backingLanes'
 import { ADDABLE, type Addable, type BackingStatus } from '@shared/backingCalls'
-import { stepSeconds, type Lane } from '@shared/project'
+import { MAX_SOUND, stepSeconds, type Lane, type Project } from '@shared/project'
+import { namesSomeone } from '@shared/names'
 import type { BackingWork } from '../hooks/useBacking'
 import { useStudio } from '../hooks/studio'
 import { api, store } from '../lib/api'
@@ -143,15 +144,17 @@ function Versions({ lane }: { lane: Lane }) {
 }
 
 function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => void }) {
-  const { project, player, backing } = useStudio()
+  const { project, player, backing, settings, withAi } = useStudio()
   const { status, check } = useStatus(true)
   const [where, setWhere] = useState<Where>(() => (store.get('riff.backing.where') === 'huggingface' ? 'huggingface' : 'computer'))
   const [what, setWhat] = useState<What>('follow')
-  const [style, setStyle] = useState(() => lane?.takes.filter((t) => t.source?.prompt).at(-1)?.source?.prompt ?? '')
+  const [style, setStyle] = useState(() => lane?.takes.filter((t) => t.source?.prompt).at(-1)?.source?.prompt ?? project.sound ?? '')
+  const [describing, setDescribing] = useState(false)
+  const [problem, setProblem] = useState('')
   const [follow, setFollow] = useState(0.7)
   const [versions, setVersions] = useState(2)
   const [instruments, setInstruments] = useState<Addable[]>(['drums', 'bass', 'guitar', 'keyboard'])
-  const busy = !!backing.work
+  const busy = !!backing.work || describing
   const demo = where === 'huggingface'
   const ready = demo || !!status?.running
   const task: What = demo ? 'new' : what
@@ -160,9 +163,23 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
     store.set('riff.backing.where', w)
     setWhere(w)
   }
-  const make = (e: FormEvent) => {
+  /** The band knows sounds, not names, so "like …" is turned into a description first. */
+  const describe = async (): Promise<string | null> => {
+    setDescribing(true)
+    setProblem('')
+    const res = await api.ai('describeSound', { prompt: style.trim(), song: songLine(project) }).catch((err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+    setDescribing(false)
+    if (!res.ok) {
+      setProblem(res.error)
+      return null
+    }
+    setStyle(res.sound)
+    return res.sound
+  }
+  const make = async (e: FormEvent) => {
     e.preventDefault()
-    void backing.make({ task, where, prompt: style.trim(), versions: demo ? 1 : versions, follow, ...(task === 'vocal' ? { instruments } : {}) })
+    const prompt = settings.ai && namesSomeone(style) ? await describe() : style.trim()
+    if (prompt) void backing.make({ task, where, prompt, versions: demo ? 1 : versions, follow, ...(task === 'vocal' ? { instruments } : {}) })
   }
 
   const range = player.region ?? [player.slot.from, player.slot.to] as [number, number]
@@ -189,7 +206,7 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
         : !status.running && <BackingSetup key={status.address} status={status} onCheck={check} />}
 
       {ready && (
-        <form className="backing-form" onSubmit={make}>
+        <form className="backing-form" onSubmit={(e) => void make(e)}>
           {!demo && (
             <>
               <div className="setup-row">
@@ -205,8 +222,17 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
             <>
               <label className="backing-style">
                 Style
-                <input value={style} onChange={(e) => setStyle(e.target.value)} maxLength={400} placeholder="Warm soul, live drums, upright bass, Rhodes piano, slow and intimate" />
+                <textarea rows={3} value={style} onChange={(e) => setStyle(e.target.value)} maxLength={MAX_SOUND} placeholder="Warm soul, live drums, upright bass, Rhodes piano, slow and intimate" />
               </label>
+              <div className="setup-row">
+                <button type="button" disabled={busy || !style.trim()} onClick={() => withAi(() => void describe())}>Describe it for the band</button>
+                <span className="backing-note" role="status">
+                  {describing ? <><span className="spinner" /> Working out what that sounds like…</>
+                    : namesSomeone(style) ? 'The band knows sounds, not names. Riff turns this into a description of the feel first.'
+                    : 'Type “like” and an artist or a song, and Riff describes that feel for the band. You can change the words after.'}
+                </span>
+              </div>
+              {problem && <p className="backing-trouble" role="alert">{problem}</p>}
               {task === 'follow' && (
                 <label className="backing-follow">
                   How closely to follow your song
@@ -260,6 +286,9 @@ function Maker({ lane, onImport }: { lane: Lane | undefined; onImport: () => voi
     </>
   )
 }
+
+/** What the band's description has to fit. */
+const songLine = (p: Project) => `${p.bpm} bpm, ${p.key}. ${p.parts.length ? `Instruments: ${p.parts.map((x) => x.name).join(', ')}.` : ''}${p.sound ? ` So far: ${p.sound}.` : ''}`
 
 const theName = (name: string) => (/^Bars? /.test(name) ? name.toLowerCase() : `the ${name}`)
 

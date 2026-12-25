@@ -3,7 +3,7 @@
 // by section, so a three-minute song is never one enormous answer.
 
 import { callJson, type AiContext } from './claude'
-import { NOTE_SCHEMA, compose, instrumentGuide } from './composer'
+import { NOTE_SCHEMA, compose } from './composer'
 import { INSTRUMENTS, STEPS_PER_BAR, clamp, cleanNotes, newId, normalizeSong, spelled, type Instrument, type Note } from './song'
 import {
   MAX_BARS, MAX_PARTS, MAX_SECONDS, MAX_SECTIONS, MAX_SLOTS, applyLoop, dropSilentParts, flatten, isBlank, kindOf, layout, loopOf, newSection, newSlot, nextName, normalizeProject,
@@ -15,7 +15,8 @@ import { ideaContext } from './lyrics'
 import type { NoteText } from './notes'
 import { FINISH_SCHEMA, jobOf, normalizeWish, startingSound, type Job, type Wish } from './finish'
 import { ideaText } from './planner'
-import { CRAFT, FEEL_GUIDE, namesIn, SOUND_SCHEMA, soundText, withoutNames } from './style'
+import { withoutNames } from './names'
+import { CRAFT, FEEL_GUIDE, instrumentGuide, namesIn, SOUND_SCHEMA, soundText } from './style'
 import { countSyllables } from './syllables'
 import { keepVersion } from './versions'
 import { isMelodyPart } from './vocals/tune'

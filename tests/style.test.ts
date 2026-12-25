@@ -13,7 +13,9 @@ vi.mock('../src/shared/claude', async (real) => ({
 
 import { emptyProject, MAX_SOUND, normalizeProject, type Project } from '../src/shared/project'
 import { composeSong } from '../src/shared/songwriter'
-import { describeSound, namesSomeone, soundText, withoutNames } from '../src/shared/style'
+import { namesSomeone, withoutNames } from '../src/shared/names'
+import { describeSound } from '../src/shared/describeSound'
+import { soundText } from '../src/shared/style'
 import { showVersion } from '../src/shared/versions'
 
 const ai = { onProgress: () => {} } as unknown as AiContext

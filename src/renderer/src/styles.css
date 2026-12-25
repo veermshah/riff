@@ -204,7 +204,7 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
 /* Yellow is yours: a locked part carries it. */
 .toggle.lock.on, .toggle.lock.on:hover:not(:disabled) { background: var(--yellow); border-color: var(--yellow); }
 
-.roll { width: 100%; line-height: 0; }
+.roll { width: 100%; }
 .roll:not(.compact) { padding: 2px 12px 12px; }
 .roll.compact { padding: 4px 12px 12px; cursor: pointer; }
 .roll canvas { display: block; }

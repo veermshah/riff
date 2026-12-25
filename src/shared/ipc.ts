@@ -5,7 +5,7 @@ import type { Song } from './song'
 import type { LyricsRequest, LyricsResult } from './lyrics'
 import type { PlanSongRequest, PlanSongResult } from './planSong'
 import type { ReviewSongRequest, ReviewSongResult } from './review'
-import type { SoundRequest, SoundResult } from './style'
+import type { SoundRequest, SoundResult } from './describeSound'
 import type { ComposeSongRequest, ComposeSongResult } from './songwriter'
 
 export interface ChatTurn {

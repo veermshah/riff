@@ -1,5 +1,7 @@
-import { callJson, type AiContext } from './claude'
+import { instrumentGroups } from './instruments'
+import { withoutNames } from './names'
 import { MAX_SOUND } from './project'
+import { midiToPitch } from './song'
 
 // "Something like …": what makes a kind of music sound the way it does, in
 // words that the arranger, the mixer and an AI band can all follow. Names are
@@ -20,7 +22,7 @@ export const SOUND_SCHEMA = {
   }
 } as const
 
-const NAMED = `- When the musician names an artist, a band, a producer, an album, a song or a "type beat", they want that feel. Work from what you know about how that music is made: the usual tempo, where the drums sit, which drum sounds, what the bass does, the chord colours, the main instrument and its texture, how sections build, how much space and dirt there is.`
+export const NAMED = `- When the musician names an artist, a band, a producer, an album, a song or a "type beat", they want that feel. Work from what you know about how that music is made: the usual tempo, where the drums sit, which drum sounds, what the bass does, the chord colours, the main instrument and its texture, how sections build, how much space and dirt there is.`
 
 /** For whoever plans a song. */
 export const FEEL_GUIDE = `Getting the feel right:
@@ -35,20 +37,6 @@ export const CRAFT = `Play like good session players, not like a demonstration:
 - The bass locks to the kick, leaves gaps and leads into chord changes. On sub-808, a note that starts before the last one ends slides to its pitch.
 - Voice chords the way hands do: small movements, inversions, colour tones where the style has them, no thick chords below about C3. Guitars pick and strum shapes a hand can reach; they don't play piano chords.
 - Every part has a job: a hook, a groove, a bed or an answer. Repeat an idea so it sticks, then vary it. Parts stay out of each other's register, and nothing plays all the time.`
-
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** Take names out of a description, with the words that only led up to them. */
-export function withoutNames(text: string, names: readonly string[]): string {
-  let out = text
-  for (const name of [...names].sort((a, b) => b.length - a.length)) {
-    const n = name.trim()
-    if (n.length < 2) continue
-    const lead = '(?:(?:very |a lot |much |just )?(?:in the (?:style|vein|spirit) of|reminiscent of|inspired by|similar to|sounds? like|like|à la|a la)\\s+)?'
-    out = out.replace(new RegExp(`${lead}(?<![\\p{L}\\p{N}])${escaped(n)}(?:['’]s?)?(?:[- ](?:style|esque|type|inspired|like))?(?![\\p{L}\\p{N}])`, 'giu'), '')
-  }
-  return out === text ? text : out.replace(/\(\s*\)/g, '').replace(/\s+([,.;:!?])/g, '$1').replace(/([,;:])(?:\s*[,;:])+/g, '$1').replace(/\s{2,}/g, ' ').replace(/^[\s,;:.-]+|[\s,;:-]+$/g, '').trim()
-}
 
 export const namesIn = (raw: unknown): string[] => {
   const names = (raw as { names?: unknown } | null)?.names
@@ -70,31 +58,15 @@ export const cleanSound = (text: string) => {
   return t.length <= MAX_SOUND ? t : t.slice(0, Math.max(t.lastIndexOf(',', MAX_SOUND), t.lastIndexOf(' ', MAX_SOUND) > MAX_SOUND - 30 ? t.lastIndexOf(' ', MAX_SOUND) : 0)).trim()
 }
 
-/** Whether a style mentions somebody or something to sound like, which the AI band may not know. */
-export const namesSomeone = (text: string) =>
-  /\b(?:in the style of|sounds? like|similar to|inspired by|reminiscent of|à la|a la|type beat|vibes? of)\b/i.test(text) || /\b(?:like|as)\s+\p{Lu}/u.test(text) || /\b\p{Lu}[\p{L}.'’]+(?:\s+\p{Lu}[\p{L}.'’]+)*[- ](?:style|type|esque|vibes?)\b/u.test(text)
-
-export interface SoundRequest {
-  /** What the musician typed. */
-  prompt: string
-  /** Tempo, key and instruments of the song it is for, in words. */
-  song: string
-}
-
-export type SoundResult = { ok: true; sound: string } | { ok: false; error: string }
-
-const SYSTEM = `You describe sounds for Riff, a music studio. The musician says what they want a piece of music to feel like, and you turn that into a short recipe for a band that knows instruments and styles but no names.
-
-${NAMED}
-- Name things a listener would hear, plainly. Keep whatever the musician already described, and fit the tempo and key of their song. Describe instruments only: the musician sings.`
-
-/** Turn "like …" into a description. */
-export async function describeSound(ai: AiContext, req: SoundRequest): Promise<SoundResult> {
-  const res = await callJson(ai, {
-    system: SYSTEM, messages: [{ role: 'user', content: `The song: ${req.song}\n\nIt should feel like: ${req.prompt}` }],
-    schema: SOUND_SCHEMA as unknown as Record<string, unknown>, effort: 'low'
-  })
-  if (!res.ok) return res
-  const sound = soundText(res.data)
-  return sound ? { ok: true, sound } : { ok: false, error: 'No description came back. Try again.' }
+/** The instrument list as the composer sees it: id, name, comfortable range and what it is good for, by family. The best ones have a star, which isn't part of the id. */
+export function instrumentGuide(): string {
+  return instrumentGroups()
+    .map(
+      (g) =>
+        `  ${g.category}: ` +
+        g.items
+          .map((d) => `${d.id}${d.studio ? '*' : ''} (${[d.label, ...(d.role === 'drums' ? [] : [`${midiToPitch(d.home[0])}-${midiToPitch(d.home[1])}`]), ...(d.about ? [d.about] : [])].join(', ')})`)
+          .join('; ')
+    )
+    .join('\n')
 }
