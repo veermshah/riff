@@ -22,6 +22,8 @@ concurrency:
 jobs:
   build:
     strategy:
+      # Let the others finish, to see everything that is wrong at once.
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest

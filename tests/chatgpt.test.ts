@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onlyMine } from './helpers/onlyMine'
 import { MockOpenAi } from './mocks/openai'
 
 // The browser is whatever `browser` does with the address it is given.
@@ -61,7 +62,7 @@ describe('signing in with ChatGPT', () => {
     await vi.waitFor(() => expect(pages[0]?.status).toBe(200))
     expect(pages[0].html).toContain("You&#39;re signed in")
     expect(await session.token()).toEqual({ ok: true, token: stored().active!.access })
-    for (const f of readdirSync(join(world.dir, 'secrets'))) expect(statSync(join(world.dir, 'secrets', f)).mode & 0o077).toBe(0)
+    for (const f of readdirSync(join(world.dir, 'secrets'))) expect(onlyMine(join(world.dir, 'secrets', f)), f).toBe(true)
     await reopen()
     expect((await session.token()).ok).toBe(true)
   })

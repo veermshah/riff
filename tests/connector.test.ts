@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import { ConnectorServer, type Ask } from '../src/main/mcp/server'
 import { clientName, runTool } from '../src/shared/connector/run'
 import { TOOLS } from '../src/shared/connector/tools'
 import { emptyProject, layout, newLane, normalizeProject, type Project } from '../src/shared/project'
+import { onlyMine } from './helpers/onlyMine'
 
 const note = (pitch: string, start = 0, length = 4) => ({ pitch, start, length, velocity: 0.8 })
 
@@ -219,7 +220,7 @@ describe('the way in', () => {
 
   it('turns away anyone without the secret, and rubbish', async () => {
     const door = JSON.parse(readFileSync(join(folder, 'connector.json'), 'utf8'))
-    for (const f of ['connector.json', '.']) expect(statSync(join(folder, f)).mode & 0o077).toBe(0)
+    for (const f of ['connector.json', '.']) expect(onlyMine(join(folder, f)), f).toBe(true)
     const knock = (text: string) => new Promise<string>((r) => {
       let got = ''
       const s = createConnection(door.socket, () => s.write(text))
