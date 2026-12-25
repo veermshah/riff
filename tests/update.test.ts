@@ -73,8 +73,10 @@ describe.runIf(process.platform === 'linux')('putting a new version in', () => {
   })
   it('opens the new one when asked to restart', async () => {
     const install = (await (await load()).prepare(update))!
-    install(true)
-    expect(world.relaunched).toEqual([{ execPath: image, args: [] }])
+    const was = process.argv
+    process.argv = ['riff', '--no-sandbox', '/songs/mine.riff']
+    try { install(true) } finally { process.argv = was }
+    expect(world.relaunched).toEqual([{ execPath: image, args: ['--no-sandbox'] }])
   })
   it('refuses a file that is not the one that was released', async () => {
     const { prepare } = await load()

@@ -95,7 +95,8 @@ export async function prepare(update: Update): Promise<((restart: boolean) => vo
     chmodSync(next, 0o755)
     return (restart) => {
       renameSync(next, image)
-      if (restart) app.relaunch({ execPath: image, args: [] })
+      // With the options it was started with, which some systems need, but not the song: that opens again by itself.
+      if (restart) app.relaunch({ execPath: image, args: process.argv.slice(1).filter((a) => a.startsWith('--')) })
     }
   }
   return null
