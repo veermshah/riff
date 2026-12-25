@@ -3,12 +3,12 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { MAX_PASSWORD, MIN_PASSWORD } from '@shared/account'
 import { useAccount } from '../hooks/useAccount'
 import {
-  account, adoptForeign, confirmEmail, deleteAccount, hasAccounts, isTrouble, renameComputer, resetPassword, signIn, signOut, syncNow
+  account, addToAccount, confirmEmail, deleteAccount, hasAccounts, isTrouble, keepOut, renameComputer, resetPassword, signIn, signOut, syncNow, type Count
 } from '../lib/account'
 import { bringBack, letGo } from '../lib/collections'
 import { exportAll } from '../lib/exportAll'
 import { ago } from '../lib/format'
-import { listKept, onKept, type Kept } from '../lib/syncStore'
+import { everSignedIn, listKept, onKept, type Kept } from '../lib/syncStore'
 
 type Step = 'start' | 'in' | 'up' | 'confirm' | 'forgot' | 'reset'
 
@@ -55,6 +55,24 @@ function WhatSyncs() {
     </details>
   )
 }
+
+/** What signing in does to what is already here. The same words for a new account and an old one. */
+function WhatIsCopied() {
+  const [before, setBefore] = useState<boolean | null>(null)
+  useEffect(() => void everSignedIn().then(setBefore), [])
+  if (before === null) return null
+  return (
+    <p>
+      {before
+        ? 'Songs and notes you made while signed in to this account are copied to it. If there are others on this computer, Riff asks you first.'
+        : 'The songs and notes on this computer are copied to your account.'}
+    </p>
+  )
+}
+
+/** "2 songs and 1 note" */
+const some = ({ songs, notes }: Count) =>
+  [songs && `${songs} ${songs === 1 ? 'song' : 'songs'}`, notes && `${notes} ${notes === 1 ? 'note' : 'notes'}`].filter(Boolean).join(' and ')
 
 // ---------------------------------------------------------------------------
 // Signed out
@@ -145,7 +163,7 @@ function SignedOut() {
     return (
       <section>
         <h3>Create your Riff account</h3>
-        <p>The songs and notes on this computer are copied to your account once you've confirmed your email.</p>
+        <WhatIsCopied />
         <WhatSyncs />
         <form onSubmit={create}>
           {emailField}
@@ -161,6 +179,7 @@ function SignedOut() {
       <section>
         <h3>Sign in to your Riff account</h3>
         {ended && <p>You've been signed out. Sign in again to keep syncing. Your songs are still on this computer.</p>}
+        <WhatIsCopied />
         <form onSubmit={enter}>
           {emailField}
           <Field label="Password" type="password" value={password} onChange={setPassword} autoComplete="current-password" autoFocus={!!email} />
@@ -240,7 +259,7 @@ function Field({ label, hint, value, onChange, type = 'text', ...rest }: FieldPr
 // ---------------------------------------------------------------------------
 
 function SignedIn() {
-  const { user, syncing, synced, problem, stuck, foreign, computer } = useAccount()
+  const { user, syncing, synced, problem, stuck, others, unsure, computer } = useAccount()
   const { busy, error, run } = useJob()
   const [name, setName] = useState<string | null>(null)
   const [, tick] = useState(0)
@@ -262,11 +281,21 @@ function SignedIn() {
       </div>
       {problem && !syncing && <p className={problem.kind === 'offline' ? '' : 'error-text'} role="alert">{problem.text}</p>}
       {stuck.length > 0 && <ul className="account-list">{stuck.map((s) => <li key={s.id}><strong>{s.title}</strong><span>{s.text}</span></li>)}</ul>}
-      {foreign > 0 && (
-        <div className="setup-row">
-          <p>{foreign === 1 ? 'One song or note here belongs' : `${foreign} songs and notes here belong`} to another account that was used on this computer, so {foreign === 1 ? "it isn't" : "they aren't"} synced.</p>
-          <button disabled={!!busy || syncing} onClick={() => void run('Adding…', adoptForeign)}>Add {foreign === 1 ? 'it' : 'them'} to this account</button>
+      {unsure.songs + unsure.notes > 0 && (
+        <div className="account-ask" role="group" aria-label="Songs and notes made while signed out">
+          <p>There {unsure.songs + unsure.notes === 1 ? 'is' : 'are'} <strong>{some(unsure)}</strong> here from when nobody was signed in. Copy {unsure.songs + unsure.notes === 1 ? 'it' : 'them'} to this account? If somebody else made {unsure.songs + unsure.notes === 1 ? 'it' : 'them'}, don't.</p>
+          <div className="setup-row">
+            <button className="primary" disabled={!!busy || syncing} onClick={() => void run('Copying…', () => addToAccount('unsure'))}>Copy to my account</button>
+            <button disabled={!!busy || syncing} onClick={() => void run('Saving…', keepOut)}>Keep on this computer only</button>
+          </div>
         </div>
+      )}
+      {others.songs + others.notes > 0 && (
+        <details className="fold">
+          <summary>{some(others)} here {others.songs + others.notes === 1 ? "isn't" : "aren't"} in this account</summary>
+          <p>{others.songs + others.notes === 1 ? 'It belongs' : 'They belong'} to another account that was used on this computer, or you chose to keep {others.songs + others.notes === 1 ? 'it' : 'them'} out.</p>
+          <div className="setup-row"><button disabled={!!busy || syncing} onClick={() => void run('Copying…', () => addToAccount('others'))}>Copy {others.songs + others.notes === 1 ? 'it' : 'them'} to my account</button></div>
+        </details>
       )}
       <Field
         label="Name of this computer"

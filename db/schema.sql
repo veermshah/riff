@@ -62,6 +62,8 @@ begin
   end if;
 
   -- One account can't fill the database for everybody else.
+  -- One at a time per account, or requests sent together wouldn't count each other.
+  perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
   select coalesce(sum(r.bytes), 0), count(*) filter (where r.live), count(*) into used, live, kept
   from (
     select s.bytes, s.deleted_at is null as live from public.songs s

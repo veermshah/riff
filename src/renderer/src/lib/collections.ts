@@ -1,12 +1,12 @@
 import { normalizeNote, noteTitle, type IdeaNote } from '@shared/notes'
 import { audioIds, isBlank, normalizeProject, type Project } from '@shared/project'
 import { uniqueId } from '@shared/song'
-import { copyTitle, fingerprint, SyncError, type Collection, type Outcome } from '@shared/sync'
+import { copyTitle, fingerprint, SyncError, type Collection, type Outcome, type Table } from '@shared/sync'
 import { storedTakes } from './audioStore'
 import { loadSong, saveSong, songIds, swapSong, type SongRecord } from './library'
 import { copyMemo, dropMemo, hasMemo, isNoteFree, loadNote, noteIds, saveNote, swapNote } from './notebook'
 import { copyRelease, forgetRelease, hasRelease } from './releaseStore'
-import { computerName, dropKept, foreignTo, goneFrom, homeOf, keep, listKept, marksOf, setHome, type Kept } from './syncStore'
+import { computerName, dropKept, goneFrom, homeOf, keep, listKept, marksOf, noteMaker, setHome, sortOut, type Kept } from './syncStore'
 
 // The songs and notes on this computer, as the sync in shared/sync.ts sees them.
 //
@@ -40,7 +40,12 @@ export const setOpenSong = (song: OpenSong) => {
   return () => { if (open === song) open = null }
 }
 
-const asRead = (r: Record<string, unknown>, format = r.v) => typeof format === 'number' && format <= FORMAT
+/** What a row says it holds, if this Riff can read it. */
+const contents = (data: Record<string, unknown> | null, what: 'project' | 'note'): Record<string, unknown> | null => {
+  if (typeof data?.v !== 'number' || data.v > FORMAT) return null
+  const c = data[what]
+  return c && typeof c === 'object' && !Array.isArray(c) ? (c as Record<string, unknown>) : null
+}
 
 /** Remember where recordings are, unless that is known already. */
 function learnHomes(found: Record<string, unknown>) {
@@ -58,6 +63,11 @@ async function alone(id: string, act: () => Promise<Outcome>): Promise<Outcome> 
 /** Wait until this window has let go of a song, but not for ever. */
 const released = async (id: string) => {
   await navigator.locks?.request(`riff-song-${id}`, { signal: AbortSignal.timeout(3000) }, () => {}).catch(() => {})
+}
+
+async function notMine(account: string, table: Table, ids: () => Promise<string[]>): Promise<Set<string>> {
+  const { others, unsure } = await sortOut(account, table, await ids())
+  return new Set([...others, ...unsure])
 }
 
 const print = (r: SongRecord | null) => (r ? fingerprint(r.project) : null)
@@ -98,10 +108,11 @@ export function songs(account: string): Collection<SongRecord> {
     },
     content: (r) => r.project,
     unpack(row, here) {
-      const d = row.data!
-      if (!asRead(d)) return null
-      learnHomes((d.takes ?? {}) as Record<string, unknown>)
-      return { project: { ...normalizeProject(d.project), id: row.id }, turns: here?.turns ?? [], updatedAt: row.updatedAt }
+      const p = contents(row.data, 'project')
+      // Anything can be made into an empty song, and that must not take the place of a real one.
+      if (!Array.isArray(p?.sections) || !p.sections.length) return null
+      learnHomes((row.data!.takes ?? {}) as Record<string, unknown>)
+      return { project: { ...normalizeProject(p), id: row.id }, turns: here?.turns ?? [], updatedAt: row.updatedAt }
     },
     async replace(id, same, next, from) {
       if (open?.id === id) {
@@ -128,6 +139,7 @@ export function songs(account: string): Collection<SongRecord> {
       // Both versions play the same recordings: a take's original is never altered, and its tuning is worked out again per song.
       const copy: SongRecord = { ...now, project: { ...now.project, id: uniqueId('song'), title: copyTitle(now.project.title, await computerName()) } }
       await copyRelease(id, copy.project.id)
+      await noteMaker('songs', copy.project.id, account)
       if (!(await saveSong(copy, !!song))) throw new SyncError('storage')
       if (song) {
         // Changed while the copy was being stored: start over with the newest.
@@ -144,7 +156,7 @@ export function songs(account: string): Collection<SongRecord> {
     },
     marks: marksOf(account, 'songs'),
     gone: goneFrom('songs'),
-    foreign: () => foreignTo(account, 'songs')
+    foreign: () => notMine(account, 'songs', songIds)
   }
 }
 
@@ -166,9 +178,8 @@ export function notes(account: string): Collection<IdeaNote> {
     // When it was last touched is no reason to keep two of them.
     content: ({ updatedAt: _u, ...n }) => n,
     unpack(row) {
-      const d = row.data!
-      const n = asRead(d) ? normalizeNote(d.note) : null
-      if (n && typeof d.memo === 'string') learnHomes({ [row.id]: d.memo })
+      const n = normalizeNote(contents(row.data, 'note'))
+      if (n) learnHomes({ [row.id]: row.data!.memo })
       return n && { ...n, id: row.id }
     },
     async replace(id, same, next, from) {
@@ -183,6 +194,7 @@ export function notes(account: string): Collection<IdeaNote> {
       if (!now || !same(now)) return { outcome: 'changed' }
       if (!(await isNoteFree(id))) return { outcome: 'busy' }
       const copy = { ...now, id: uniqueId('n') }
+      await noteMaker('notes', copy.id, account)
       if (!(await copyMemo(id, copy.id)) || !(await saveNote(copy))) throw new SyncError('storage')
       const home = await homeOf(id)
       if (home) await setHome(copy.id, home)
@@ -190,7 +202,7 @@ export function notes(account: string): Collection<IdeaNote> {
     },
     marks: marksOf(account, 'notes'),
     gone: goneFrom('notes'),
-    foreign: () => foreignTo(account, 'notes')
+    foreign: () => notMine(account, 'notes', noteIds)
   }
 }
 

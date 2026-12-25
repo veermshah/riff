@@ -7,6 +7,8 @@
 .account .fold form { margin-top: 12px; }
 .account .setup-row > p { flex: 1 1 260px; }
 .account .spinner { vertical-align: -4px; margin-right: 6px; }
+/* A question that is waiting for an answer: yellow, like everything that is the musician's own. */
+.account-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 10px; border: 1.5px solid var(--overprint); border-radius: 7px; background: rgba(255, 190, 20, 0.4); color: var(--overprint); }
 .account-field { display: flex; flex-direction: column; gap: 7px; }
 .account-field > label { font-weight: 700; }
 .account-field .setup-row { flex-wrap: nowrap; }

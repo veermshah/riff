@@ -1,33 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Store } from '../src/renderer/src/lib/db'
 
 // The app's own storage and syncing, with the browser's database swapped for one in memory.
-const dbs = vi.hoisted(() => new Map<string, Map<string, unknown>>())
-vi.mock('../src/renderer/src/lib/db', () => ({
-  store: <T>(db: { name: string }, name: string): Store<T> => {
-    const all = () => {
-      const key = `${db.name}/${name}`
-      if (!dbs.has(key)) dbs.set(key, new Map())
-      return dbs.get(key) as Map<string, T>
-    }
-    const copy = <V>(v: V): V => structuredClone(v)
-    return {
-      get: async (k) => copy(all().get(k) ?? null),
-      put: async (k, v) => { all().set(k, copy(v)); return true },
-      delete: async (k) => { all().delete(k); return true },
-      keys: async () => [...all().keys()],
-      all: async () => copy([...all().values()]),
-      tryAll: async () => copy([...all().values()]),
-      change: async (k, to) => {
-        const next = to(copy(all().get(k) ?? null))
-        if (next === null) all().delete(k)
-        else if (next !== undefined) all().set(k, copy(next))
-        return true
-      }
-    }
-  }
-}))
+vi.mock('../src/renderer/src/lib/db', () => import('./helpers/memoryDb'))
 
+const { dbs } = await import('./helpers/memoryDb')
 const { accountClient, remoteOf } = await import('@shared/account')
 const { syncCollection } = await import('@shared/sync')
 const { newLane, normalizeProject } = await import('@shared/project')
@@ -38,7 +14,7 @@ const { bringBack, letGo, notes, songs } = await import('../src/renderer/src/lib
 const library = await import('../src/renderer/src/lib/library')
 const notebook = await import('../src/renderer/src/lib/notebook')
 const release = await import('../src/renderer/src/lib/releaseStore')
-const { homeOf, listKept } = await import('../src/renderer/src/lib/syncStore')
+const { homeOf, listKept, noteMaker } = await import('../src/renderer/src/lib/syncStore')
 
 const ME = 'u1'
 interface Stored { id: string; revision: number; deleted_at: string | null; updated_at: string; device: string; title: string; data: Record<string, unknown> | null }
@@ -64,6 +40,9 @@ function server() {
   }) as unknown as typeof globalThis.fetch
   const remote = remoteOf(accountClient({ config: { authUrl: 'https://auth.test/auth', dataUrl: 'https://data.test/rest', origin: 'https://riff.test' }, fetch }), ME)
   const sync = async () => {
+    // As the app does when somebody is signed in.
+    for (const id of await library.songIds()) await noteMaker('songs', id, ME)
+    for (const id of await notebook.noteIds()) await noteMaker('notes', id, ME)
     const report = await syncCollection(songs(ME), remote, { all: true })
     return syncCollection(notes(ME), remote, { all: true }, report)
   }
@@ -209,6 +188,29 @@ describe('deleting here', () => {
     await notebook.deleteNotes([n.id])
     await s.sync()
     expect([...s.tables.songs.values(), ...s.tables.notes.values()].map((r) => r.data)).toEqual([null, null])
+  })
+})
+
+describe('a row that holds no song or note', () => {
+  it('leaves what is here alone and says so', async () => {
+    const s = server()
+    await save()
+    const n = newNote('a line')
+    await notebook.saveNote(n)
+    await s.sync()
+    const bad: (Record<string, unknown>)[] = [{ v: 1 }, { v: 1, project: null }, { v: 1, project: {} }, { v: 1, project: { sections: 'x' } }, { v: 1, project: { sections: [] } }, { v: 1, project: 'text' }]
+    for (const data of bad) {
+      s.elsewhere('songs', 's1', data)
+      s.elsewhere('notes', n.id, { v: 1, note: { id: n.id } })
+      const report = await s.sync()
+      expect(report.problems.map((p) => [p.table, p.kind]), JSON.stringify(data)).toEqual([['songs', 'newer'], ['notes', 'newer']])
+      expect((await library.loadSong('s1'))!.project.title).toBe('Late Night Tape')
+      expect((await notebook.listNotes())[0].text).toBe('a line')
+    }
+    // Nor is it overwritten by what changes here.
+    await library.saveSong({ project: { ...song(), title: 'Changed here' }, turns: [], updatedAt: 3 })
+    await s.sync()
+    expect(s.tables.songs.get('s1')!.data).toEqual(bad.at(-1))
   })
 })
 

@@ -244,7 +244,11 @@ describe('two computers', () => {
     a.edit('y', '1')
     const report = await syncCollection({ ...a.collection(), foreign: async () => new Set(['x']) }, a.remote(0), { all: true })
     expect([...account.rows.keys()]).toEqual(['y'])
-    expect(report.foreign).toBe(1)
+    expect(report.problems).toEqual([])
+    // Unless the account has it already.
+    account.write('x', null, { v: 1, edits: ['1'] }, 'MacBook')
+    await syncCollection({ ...a.collection(), foreign: async () => new Set(['x']) }, a.remote(0), { all: true })
+    expect(a.marks.has('x')).toBe(true)
   })
 })
 

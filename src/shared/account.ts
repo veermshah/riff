@@ -71,6 +71,7 @@ export const MAX_PASSWORD = 128
 const SAY = {
   offline: "Can't reach your account right now. Check your internet connection and try again.",
   server: 'Your account is having trouble right now. Try again in a few minutes.',
+  switched: 'Somebody else is signed in now.',
   signedOut: "You've been signed out. Sign in again to keep syncing.",
   busy: 'Too many tries in a row. Wait a few minutes, then try again.',
   credentials: "That email and password don't match. Check both, or reset your password.",
@@ -183,7 +184,12 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
     let rejected: string | undefined
     for (;;) {
       const { token: t, user } = await token(rejected)
-      if (user !== account) throw new AccountError('signed-out', SAY.signedOut)
+      if (user !== account) {
+        // An old pass from before accounts were changed in another tab, or a sign that they just were.
+        if (rejected) throw new AccountError('switched', SAY.switched)
+        rejected = t
+        continue
+      }
       const { status, body: said } = await send(`${config.dataUrl}/${path}`, {
         method,
         headers: { authorization: `Bearer ${t}`, ...(body ? { 'content-type': 'application/json', prefer: 'return=representation' } : {}) },
@@ -255,7 +261,10 @@ export function accountClient({ config, fetch, jar, now = Date.now }: Options): 
     },
     async reset(email, code, password) {
       await auth('POST', 'email-otp/reset-password', { email, otp: code, password })
-      return signIn(email, password)
+      const u = await signIn(email, password)
+      // Whoever knew the old password is out, whatever the project's own setting for this is.
+      await auth('POST', 'revoke-other-sessions', {}).catch(() => {})
+      return u
     },
     async remove(password) {
       await auth('POST', 'verify-password', { password }).catch((err: AccountError) => {
