@@ -112,9 +112,11 @@ export class Channel {
     if (ramp) this.input.gain.rampTo(boost, ramp)
     else this.input.gain.value = boost
     this.cut.frequency.value = Math.max(10, mix.lowCut)
-    this.low.gain.rampTo(mix.low, ramp)
-    this.mid.gain.rampTo(mix.mid, ramp)
-    this.high.gain.rampTo(mix.high, ramp)
+    // In a straight line: rampTo multiplies its way there because these are decibels,
+    // and there is no multiplying from above zero to below it.
+    this.low.gain.linearRampTo(mix.low, ramp)
+    this.mid.gain.linearRampTo(mix.mid, ramp)
+    this.high.gain.linearRampTo(mix.high, ramp)
     this.panner.pan.rampTo(mix.pan, ramp)
     this.reverb.gain.rampTo(mix.reverb, ramp)
     this.delay.gain.rampTo(mix.delay, ramp)

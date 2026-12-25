@@ -32,6 +32,9 @@ const clean = (raw: unknown): SongRecord | null => {
 
 export const blankRecord = (project: Project = emptyProject()): SongRecord => ({ project, turns: [], updatedAt: Date.now() })
 
+/** Don't open the last song when Riff starts again. */
+export const startBlankNext = () => local.set(LAST, null)
+
 const listeners = new Set<(id: string, synced: boolean) => void>()
 
 /** Called after a song was saved or deleted here, or (`synced`) brought up to date from the account. */

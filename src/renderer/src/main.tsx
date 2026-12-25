@@ -2,6 +2,7 @@ import './styles.css' // First, so each feature's own styles can build on it.
 import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { Rescue } from './components/Rescue'
 import type { Tab } from './hooks/studio'
 import { listSongs, openLibrary, type SongRecord } from './lib/library'
 
@@ -18,7 +19,9 @@ void Promise.all([openLibrary(), Promise.allSettled(fonts)]).then(async ([first]
   const library = (await listSongs()).length > 0
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <Root first={first} library={library} />
+      <Rescue>
+        <Root first={first} library={library} />
+      </Rescue>
     </StrictMode>
   )
 })

@@ -377,6 +377,12 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
 .sw.mine { background: var(--yellow); margin-left: 8px; }
 
 /* Start: say what you want on the left, the demo song on its reel to the right */
+.rescue { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: 16px; max-width: 620px; margin: 0 auto; padding: 28px 20px; }
+.rescue h1 { margin: 0; font-size: 42px; line-height: 1.05; }
+.rescue p { margin: 0; font-size: 16px; }
+.rescue div { display: flex; flex-wrap: wrap; gap: 12px; }
+.rescue small { overflow-wrap: anywhere; user-select: text; }
+
 .start { position: relative; min-height: 100%; display: flex; align-items: center; overflow: hidden; padding: 28px clamp(20px, 5vw, 84px) 36px; }
 .start-copy { position: relative; width: min(620px, 54%); display: flex; flex-direction: column; gap: 16px; }
 .start h1 { margin: 0; font-size: clamp(38px, 4.9vw, 68px); line-height: 1.02; letter-spacing: -0.005em; }
