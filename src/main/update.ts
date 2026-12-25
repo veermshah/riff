@@ -2,6 +2,7 @@ import { app, net } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, chmodSync, constants, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -95,8 +96,12 @@ export async function prepare(update: Update): Promise<((restart: boolean) => vo
     chmodSync(next, 0o755)
     return (restart) => {
       renameSync(next, image)
+      if (!restart) return
       // With the options it was started with, which some systems need, but not the song: that opens again by itself.
-      if (restart) app.relaunch({ execPath: image, args: process.argv.slice(1).filter((a) => a.startsWith('--')) })
+      const options = process.argv.slice(1).filter((a) => a.startsWith('--'))
+      // Electron's own way to start again runs from inside the image, which is gone as soon as Riff is.
+      spawn('/bin/sh', ['-c', 'while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; exec "$@"', String(process.pid), image, ...options], { detached: true, stdio: 'ignore', cwd: homedir() })
+        .on('error', () => {}).unref()
     }
   }
   return null

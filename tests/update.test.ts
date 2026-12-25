@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -8,9 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newestRelease } from '../src/shared/downloads'
 import { fileFor, updateFrom } from '../src/shared/update'
 
-const world = vi.hoisted(() => ({ dir: '', relaunched: [] as unknown[] }))
+const world = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({
-  app: { getPath: () => join(world.dir, 'data'), runningUnderARM64Translation: false, relaunch: (o: unknown) => void world.relaunched.push(o) },
+  app: { getPath: () => join(world.dir, 'data'), runningUnderARM64Translation: false },
   net: { fetch: (...a: Parameters<typeof fetch>) => fetch(...a) }
 }))
 
@@ -44,7 +45,6 @@ describe.runIf(process.platform === 'linux')('putting a new version in', () => {
   let update: Parameters<(typeof import('../src/main/update'))['prepare']>[0]
   beforeEach(async () => {
     world.dir = mkdtempSync(join(tmpdir(), 'riff-test-'))
-    world.relaunched = []
     image = join(world.dir, 'Riff.AppImage')
     writeFileSync(image, 'the old Riff', { mode: 0o755 })
     vi.stubEnv('APPIMAGE', image)
@@ -66,17 +66,29 @@ describe.runIf(process.platform === 'linux')('putting a new version in', () => {
     install(false)
     expect(readFileSync(image).equals(next)).toBe(true)
     expect(statSync(image).mode & 0o111).toBeTruthy()
-    expect(world.relaunched).toEqual([])
     clearUpdates()
     expect(readdirSync(world.dir).filter((f) => f !== 'data')).toEqual(['Riff.AppImage'])
     expect(existsSync(join(world.dir, 'data/update'))).toBe(false)
   })
-  it('opens the new one when asked to restart', async () => {
-    const install = (await (await load()).prepare(update))!
-    const was = process.argv
+  it('opens the new one when asked to restart, but only once the old one is gone', async () => {
+    const said = join(world.dir, 'said')
+    const script = Buffer.from(`#!/bin/sh\necho "$@" > '${said}'\n`)
+    server.removeAllListeners('request')
+    server.on('request', (_q, res) => res.end(script))
+    const install = (await (await load()).prepare({ ...update, size: script.length, digest: sha(script) }))!
+    // Something else stands in for this process, which can't very well end here.
+    const riff = spawn('sleep', ['30'])
+    const was = { argv: process.argv, pid: Object.getOwnPropertyDescriptor(process, 'pid')! }
     process.argv = ['riff', '--no-sandbox', '/songs/mine.riff']
-    try { install(true) } finally { process.argv = was }
-    expect(world.relaunched).toEqual([{ execPath: image, args: ['--no-sandbox'] }])
+    Object.defineProperty(process, 'pid', { value: riff.pid, configurable: true })
+    try { install(true) } finally {
+      process.argv = was.argv
+      Object.defineProperty(process, 'pid', was.pid)
+    }
+    await new Promise((r) => setTimeout(r, 600))
+    expect(existsSync(said)).toBe(false)
+    riff.kill()
+    await vi.waitFor(() => expect(readFileSync(said, 'utf8').trim()).toBe('--no-sandbox'), 4000)
   })
   it('refuses a file that is not the one that was released', async () => {
     const { prepare } = await load()
