@@ -284,7 +284,7 @@ export function PianoRoll({ track, bars, playStep, compact, onChange, onPreview 
         onPointerCancel={finish}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {onChange && <p className="roll-help">Click to add a note or take it away. Drag it to move it{drums ? '' : ', or its end to stretch it'}. Shift-click strikes it several times. Drag the bars below to set how loud.</p>}
+      {onChange && <p className="roll-help">Click to add a note or take it away. Drag it to move it{drums ? '' : ', or its end to stretch it'}. Shift-click strikes it several times. Pull its bar at the bottom up or down for loudness.</p>}
     </div>
   )
 }

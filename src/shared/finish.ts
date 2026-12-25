@@ -136,8 +136,10 @@ export function balanced(p: Project, loud: ReadonlyMap<string, number>, which: r
     const boost = Math.min(12, Math.max(0, Math.ceil((by + 1) * 2) / 2))
     const { gain: _g, ...mix } = x.mix ?? {}
     const next = { ...mix, ...(boost ? { gain: boost } : {}) }
-    const { mix: _m, ...plain } = x
-    return { ...plain, volume: clamp(Math.round(10 ** ((by - boost) / 20) * 1000) / 1000, 0.01, 1), ...(Object.keys(next).length ? { mix: next } : {}) }
+    const out = { ...x, volume: clamp(Math.round(10 ** ((by - boost) / 20) * 1000) / 1000, 0.01, 1) }
+    if (Object.keys(next).length) out.mix = next
+    else delete out.mix
+    return out
   }
   return { ...p, parts: p.parts.map(set) }
 }
