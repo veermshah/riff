@@ -80,6 +80,7 @@ export async function renderMix(song: Project, audio: ReadonlyMap<string, AudioB
   await board.ready()
   const voices = build(() => new Map(mixed.parts.map((x) => [x.id, makeVoice(x.instrument, board.channel(x.id).input)])))
   const seq = new Sequencer({
+    kick: (time) => board.duck(time, stepSec * 4),
     note: (part, note, time) => {
       try { repeatable(part, note, time, () => voices.get(part)?.trigger(note, time, stepSec)) } catch (err) { console.warn('note skipped', note.pitch, err) }
     },
@@ -88,7 +89,7 @@ export async function renderMix(song: Project, audio: ReadonlyMap<string, AudioB
       if (buffer) playClip(buffer, clip, board.channel(lane).input, time, offset, length)
     }
   })
-  seq.load(mixed)
+  seq.load(mixed, song)
   // Audio stops at the end of a chosen range, but rings out at the end of the song.
   seq.start(from, 0, to < totalSteps(song) ? [from, to] : null)
   const end = (to - from) * stepSec - 1e-6

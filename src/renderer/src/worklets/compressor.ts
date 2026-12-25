@@ -1,4 +1,5 @@
 import { biquad, Filter } from '@shared/dsp/biquad'
+import { Drive, Tape, Width } from '@shared/dsp/color'
 import { Compressor } from '@shared/dsp/compressor'
 import { DeEsser } from '@shared/dsp/deesser'
 import { Gate } from '@shared/dsp/gate'
@@ -32,12 +33,15 @@ class RiffGate extends AudioWorkletProcessor {
 }
 registerProcessor('riff-gate', RiffGate)
 
-interface Dynamics { comp: number; deess: number; highCut: number }
+interface Dynamics { comp: number; deess: number; highCut: number; drive: number; width: number; tape: number }
 
-/** Compressor, de-esser and high cut, after the tone controls. */
+/** Saturation, compressor, de-esser, high cut, tape and width, after the tone controls. */
 class RiffCompressor extends AudioWorkletProcessor {
+  private drive = new Drive(sampleRate)
   private comp = new Compressor(sampleRate)
   private deess = new DeEsser(sampleRate)
+  private tape = new Tape(sampleRate)
+  private width = new Width(sampleRate)
   private cut: Filter[][] = []
   private cutAt = 0
 
@@ -47,7 +51,10 @@ class RiffCompressor extends AudioWorkletProcessor {
     this.port.onmessage = (e: MessageEvent<Dynamics>) => this.set(e.data)
   }
 
-  private set({ comp, deess, highCut }: Dynamics) {
+  private set({ comp, deess, highCut, drive, width, tape }: Dynamics) {
+    this.drive.amount = drive
+    this.tape.amount = tape
+    this.width.amount = width
     this.comp.amount = comp
     this.deess.amount = deess
     if (highCut === this.cutAt) return
@@ -57,9 +64,12 @@ class RiffCompressor extends AudioWorkletProcessor {
 
   process(inputs: Float32Array[][], [output]: Float32Array[][]) {
     copy(inputs, output)
+    this.drive.process(output)
     this.comp.process(output)
     this.deess.process(output)
     this.cut.forEach((filters, c) => { if (output[c]) for (const f of filters) f.run(output[c]) })
+    this.tape.process(output, currentTime)
+    this.width.process(output, currentTime)
     return true
   }
 }

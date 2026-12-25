@@ -51,7 +51,7 @@ const range = (part: Part) => {
   return d.role === 'drums' ? 'It uses drum names as pitches.' : `It sounds best from ${midiToPitch(d.home[0])} to ${midiToPitch(d.home[1])}.`
 }
 
-const noteText = (n: Note) => `${n.pitch} ${n.start} ${n.length} ${+n.velocity.toFixed(2)}`
+const noteText = (n: Note) => `${n.pitch}${n.roll ? `x${n.roll}` : ''} ${n.start} ${n.length} ${+n.velocity.toFixed(2)}`
 
 function readSong(p: Project): string {
   const about = isBlank(p)

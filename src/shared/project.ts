@@ -117,7 +117,22 @@ export interface Project {
   idea?: SongIdea
   /** What an AI helped write. */
   ai?: AiCredits
+  /** What it should sound like, in words: for whoever writes next, and for the AI band. */
+  sound?: string
+  /** Earlier versions of rewritten parts, by part (versions.ts). */
+  versions?: Record<string, PartVersions>
 }
+
+export interface PartVersions {
+  /** Which of the list is in the song. Its own entry is only brought up to date when it is put away. */
+  playing: number
+  /** Notes by section. */
+  list: { notes: Record<string, Note[]> }[]
+}
+
+export const MAX_VERSIONS = 5
+/** It has to fit in the AI band's style field. */
+export const MAX_SOUND = 400
 
 export const MAX_BARS = 16
 export const MAX_SECTIONS = 32
@@ -365,7 +380,7 @@ export function joinClips(clips: Clip[], stepSec: number): Clip[] {
 }
 
 const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
-const find = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id)
+export const find = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id)
 
 /**
  * A finished rewrite, put into the song as it is by then. `given` is what the
@@ -421,8 +436,10 @@ export function adoptRewrite(p: Project, written: Project, given: Project = p): 
   const placed = relayout(p, { sections, slots })
   // Singing can't follow a new tempo or key.
   const sung = p.lanes.some((l) => l.clips.length)
+  const sound = p.sound === given.sound ? written.sound : p.sound
+  const versions = Object.fromEntries(Object.entries({ ...p.versions, ...written.versions }).filter(([id]) => find(parts, id)))
   return {
-    ...placed, parts, title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
+    ...placed, parts, ...(sound ? { sound } : {}), ...(Object.keys(versions).length ? { versions } : {}), title: pick('title'), swing: pick('swing'), bpm: sung ? p.bpm : pick('bpm'), key: sung ? p.key : pick('key'),
     ...(written.ai?.notes ? { ai: addCredits(p.ai, 'notes', writers(written.ai)) } : {})
   }
 }
@@ -723,12 +740,31 @@ export function normalizeProject(raw: unknown): Project {
 
   const idea = normalizeIdea(r.idea)
   const ai = normalizeCredits(r.ai)
+  const sound = typeof r.sound === 'string' ? r.sound.replace(/\s+/g, ' ').trim().slice(0, MAX_SOUND) : ''
+  const rawVersions = (r.versions && typeof r.versions === 'object' ? r.versions : {}) as Record<string, unknown>
+  const versions = Object.fromEntries(parts.flatMap((part): [string, PartVersions][] => {
+    const id = savedAs.get(part.id)!
+    const v = Object.hasOwn(rawVersions, id) ? (rawVersions[id] as Record<string, unknown> | null) : null
+    const all = list(v?.list).slice(0, MAX_VERSIONS)
+    if (all.length < 2) return []
+    return [[part.id, {
+      playing: clamp(Math.round(num(v!.playing, 0)), 0, all.length - 1),
+      list: all.map((x) => ({
+        notes: Object.fromEntries(sections.flatMap((s) => {
+          const saved = (x.notes && typeof x.notes === 'object' ? x.notes : {}) as Record<string, unknown>
+          const clean = cleanNotes(Object.hasOwn(saved, s.id) ? saved[s.id] : [], part.instrument, s.bars * STEPS_PER_BAR)
+          return clean.length ? [[s.id, clean]] : []
+        }))
+      }))
+    }]]
+  }))
   const laneIds = new Set<string>()
   const lanes = list(r.lanes).slice(0, MAX_LIST).map(normalizeLane).filter((l) => !laneIds.has(l.id) && laneIds.add(l.id))
   return {
     version: 2, id: str(r.id, uniqueId('song'), 60), title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, lyrics: base.lyrics,
     sections, slots, parts, lanes, bandMuted: r.bandMuted === true,
-    master: normalizeMaster(r.master), release: normalizeRelease(r.release), ...(idea ? { idea } : {}), ...(ai ? { ai } : {})
+    master: normalizeMaster(r.master), release: normalizeRelease(r.release), ...(idea ? { idea } : {}), ...(ai ? { ai } : {}),
+    ...(sound ? { sound } : {}), ...(Object.keys(versions).length ? { versions } : {})
   }
 }
 

@@ -7,6 +7,7 @@ import { planSong } from './planSong'
 import { normalizeProject } from './project'
 import { reviewSong } from './review'
 import { composeSong } from './songwriter'
+import { describeSound } from './style'
 import type { AiJob, AiJobs, AiProgress } from './ipc'
 
 type Runner<J extends AiJob> = (ai: Parameters<typeof composeSong>[0], req: AiJobs[J][0], stage: (text: string) => void) => Promise<AiJobs[J][1]>
@@ -15,6 +16,7 @@ const RUN: { [J in AiJob]: Runner<J> } = {
   composeSong: (ai, req, stage) => composeSong(ai, { ...req, project: normalizeProject(req.project) }, stage),
   writeLyrics,
   planSong,
+  describeSound: (ai, req) => describeSound(ai, req),
   reviewSong: (ai, req) => reviewSong(ai, { ...req, project: normalizeProject(req.project) })
 }
 

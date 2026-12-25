@@ -68,6 +68,9 @@ export class Channel {
   private low: Tone.BiquadFilter
   private mid: Tone.BiquadFilter
   private high: Tone.BiquadFilter
+  /** Steps back under the kick. */
+  private pump: Tone.Gain
+  private depth = 0
   private panner: Tone.Panner
   private fader: Tone.Volume
   private reverb: Tone.Gain
@@ -86,18 +89,19 @@ export class Channel {
     this.low = new Tone.BiquadFilter({ type: 'lowshelf', frequency: 160 })
     this.mid = new Tone.BiquadFilter({ type: 'peaking', frequency: 1200, Q: 0.7 })
     this.high = new Tone.BiquadFilter({ type: 'highshelf', frequency: 6500 })
+    this.pump = new Tone.Gain(1)
     // Two channels in, so the centre is full level for mono and stereo alike.
     this.panner = new Tone.Panner({ pan: 0, channelCount: 2 })
     this.fader = new Tone.Volume(-Infinity)
     this.reverb = new Tone.Gain(0)
     this.delay = new Tone.Gain(0)
-    this.input.chain(this.cut, this.low, this.mid, this.high, this.panner, this.fader, board.master)
+    this.input.chain(this.cut, this.low, this.mid, this.high, this.pump, this.panner, this.fader, board.master)
     this.fader.connect(this.reverb)
     this.fader.connect(this.delay)
     this.reverb.connect(board.reverb)
     this.delay.connect(board.delay)
     this.gate = new Insert('riff-gate', this.cut, this.low)
-    this.dynamics = new Insert('riff-compressor', this.high, this.panner)
+    this.dynamics = new Insert('riff-compressor', this.high, this.pump)
   }
 
   /** Resolves once everything that was asked for is in place. */
@@ -118,8 +122,23 @@ export class Channel {
     if (ramp) this.fader.volume.rampTo(db, ramp)
     else this.fader.volume.value = db
     this.gate.set(mix.gate > 0, mix.gate, { gate: mix.gate })
-    const dynamics = { comp: mix.comp, deess: mix.deess, highCut: mix.highCut >= 500 ? mix.highCut : 0 }
-    this.dynamics.set(mix.comp > 0 || mix.deess > 0 || dynamics.highCut > 0, dynamics, dynamics)
+    const dynamics = { comp: mix.comp, deess: mix.deess, highCut: mix.highCut >= 500 ? mix.highCut : 0, drive: mix.drive, width: mix.width, tape: mix.tape }
+    this.dynamics.set(Object.values(dynamics).some((v) => v > 0), dynamics, dynamics)
+    this.depth = mix.duck
+  }
+
+  /** The kick hits at `time`: make room for it, and come back by the next beat. `beat` in seconds. */
+  duck(time: number, beat: number) {
+    if (!this.depth) return
+    this.pump.gain.setTargetAtTime(1 - 0.85 * this.depth, time, 0.004)
+    this.pump.gain.setTargetAtTime(1, time + 0.045, Math.min(0.14, beat * 0.2))
+  }
+
+  /** Forget kicks that were lined up but won't be heard. */
+  unduck() {
+    if (!this.depth) return
+    this.pump.gain.cancelScheduledValues(this.pump.context.immediate())
+    this.pump.gain.setTargetAtTime(1, this.pump.context.immediate(), 0.01)
   }
 
   /** Highest level after the fader just now, linear. Only measured once somebody asks. */
@@ -136,7 +155,7 @@ export class Channel {
   dispose() {
     this.gate.dispose()
     this.dynamics.dispose()
-    for (const n of [this.input, this.cut, this.low, this.mid, this.high, this.panner, this.fader, this.reverb, this.delay, this.meter]) n?.dispose()
+    for (const n of [this.input, this.cut, this.low, this.mid, this.high, this.pump, this.panner, this.fader, this.reverb, this.delay, this.meter]) n?.dispose()
   }
 }
 
@@ -183,6 +202,15 @@ export class Board {
     for (const lane of p.lanes) this.channel(lane.id).set(laneMix(lane), lane.volume, audible(p, lane, solo), ramp)
     const live = new Set([...p.parts, ...p.lanes].map((x) => x.id))
     for (const id of [...this.channels.keys()]) if (!live.has(id) && !id.startsWith('~')) this.drop(id)
+  }
+
+  /** The kick hits: whatever should step back for it does. */
+  duck(time: number, beat: number) {
+    for (const c of this.channels.values()) c.duck(time, beat)
+  }
+
+  unduck() {
+    for (const c of this.channels.values()) c.unduck()
   }
 
   /** A channel outside the song, for trying out instruments. */

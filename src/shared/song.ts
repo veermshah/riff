@@ -2,6 +2,7 @@
 // played by hand or edited in the piano roll. A whole song is a Project
 // (project.ts), which is made of these. Time is measured in 16th-note steps.
 
+import { normalizeFeel, type Feel } from './feel'
 import { normalizeMix, type ChannelMix } from './mixer'
 import { INSTRUMENT_IDS, isBassRole, isDrumKit, isInstrument, type InstrumentId } from './instruments'
 
@@ -23,7 +24,11 @@ export interface Note {
   length: number
   /** 0..1 */
   velocity: number
+  /** Struck this many times, evenly, within its length: hi-hat rolls, triplets, tremolo. */
+  roll?: number
 }
+
+export const MAX_ROLL = 8
 
 export interface Track {
   id: string
@@ -36,6 +41,8 @@ export interface Track {
   locked: boolean
   /** Tone, dynamics and effects; absent means the defaults (mixer.ts). */
   mix?: Partial<ChannelMix>
+  /** How it is played; absent means straight from the grid (feel.ts). */
+  feel?: Partial<Feel>
   notes: Note[]
 }
 
@@ -167,7 +174,9 @@ export function cleanNotes(raw: unknown, instrument: Instrument, totalSteps: num
   const seen = new Set<string>()
   for (const n of Array.isArray(raw) ? raw : []) {
     const nr = (n ?? {}) as Record<string, unknown>
-    const pitch = typeof nr.pitch === 'string' ? nr.pitch.trim() : ''
+    // An AI writes a roll into the pitch, as in "hat x3", so that notes without one stay short.
+    const [, pitch, times] = /^(.*?)(?:\s*[x×](\d+))?$/i.exec(typeof nr.pitch === 'string' ? nr.pitch.trim() : '') ?? ['', '', '']
+    const roll = clamp(Math.round(num(nr.roll, times ? +times : 1)), 1, MAX_ROLL)
     const valid = drums ? (DRUM_SOUNDS as readonly string[]).includes(pitch) : pitchToMidi(pitch) !== null
     if (!valid) continue
     const start = Math.round(num(nr.start, -1))
@@ -176,10 +185,13 @@ export function cleanNotes(raw: unknown, instrument: Instrument, totalSteps: num
     const key = mono ? `${start}` : `${pitch}@${start}`
     if (seen.has(key)) continue
     seen.add(key)
-    notes.push({ pitch, start, length, velocity: clamp(num(nr.velocity, 0.8), 0.05, 1) })
+    notes.push({ pitch, start, length, velocity: clamp(num(nr.velocity, 0.8), 0.05, 1), ...(roll > 1 ? { roll } : {}) })
   }
   return notes.sort((a, b) => a.start - b.start)
 }
+
+/** Notes the way an AI writes them, with a roll as part of the pitch: "hat x3". */
+export const spelled = (notes: Note[]): Omit<Note, 'roll'>[] => notes.map(({ roll, ...n }) => (roll ? { ...n, pitch: `${n.pitch} x${roll}` } : n))
 
 let idCounter = 0
 export const newId = () => `t${Date.now().toString(36)}${(idCounter++).toString(36)}`
@@ -201,6 +213,7 @@ export function normalizeSong(raw: unknown): Song {
     const instrument: Instrument = isInstrument(tr.instrument) ? tr.instrument : 'keys'
     const notes = cleanNotes(tr.notes, instrument, totalSteps)
     const mix = normalizeMix(tr.mix)
+    const feel = normalizeFeel(tr.feel)
     return {
       id: typeof tr.id === 'string' && tr.id ? tr.id : newId(),
       name: typeof tr.name === 'string' && tr.name ? tr.name.slice(0, 40) : instrument,
@@ -209,6 +222,7 @@ export function normalizeSong(raw: unknown): Song {
       muted: tr.muted === true,
       locked: tr.locked === true,
       ...(mix ? { mix } : {}),
+      ...(feel ? { feel } : {}),
       notes
     }
   })

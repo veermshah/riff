@@ -1,5 +1,6 @@
 import { pitchToMidi, STEPS_PER_BAR, type DrumSound, type Song } from './song'
 import { instrumentDef, isDrumKit } from './instruments'
+import { played } from './feel'
 
 // Minimal Standard MIDI File (format 1) writer. 96 ticks per quarter note,
 // so one 16th step = 24 ticks.
@@ -75,12 +76,15 @@ export function songToMidi(song: Song, repeats = 1): Uint8Array {
       for (const n of t.notes) {
         const key = drums ? GM_DRUMS[n.pitch as DrumSound] : pitchToMidi(n.pitch)
         if (key == null || key < 0 || key > 127) continue
-        const on = r * loopTicks + n.start * TICKS_PER_STEP
-        const off = on + (drums ? TICKS_PER_STEP / 2 : n.length * TICKS_PER_STEP)
-        const vel = Math.max(1, Math.round(n.velocity * 127))
-        // order: note-offs before note-ons at the same tick so retriggers work.
-        events.push({ tick: on, order: 4, bytes: [0x90 | ch, key, vel] })
-        events.push({ tick: off, order: 3, bytes: [0x80 | ch, key, 0] })
+        // On the grid, for editing elsewhere; rolls are written out hit by hit.
+        for (const { note, shift } of played(n, t.id, undefined, TICKS_PER_STEP)) {
+          const on = r * loopTicks + Math.round(n.start * TICKS_PER_STEP + shift)
+          const off = on + Math.max(1, Math.round((drums ? Math.min(0.5, note.length) : note.length) * TICKS_PER_STEP))
+          const vel = Math.max(1, Math.round(note.velocity * 127))
+          // order: note-offs before note-ons at the same tick so retriggers work.
+          events.push({ tick: on, order: 4, bytes: [0x90 | ch, key, vel] })
+          events.push({ tick: off, order: 3, bytes: [0x80 | ch, key, 0] })
+        }
       }
     }
     tracks.push(trackChunk(events))

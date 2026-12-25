@@ -4,7 +4,7 @@
 
 import { callJson, type AiContext } from './claude'
 import { NOTE_SCHEMA, compose, instrumentGuide } from './composer'
-import { INSTRUMENTS, STEPS_PER_BAR, clamp, cleanNotes, newId, normalizeSong, type Instrument, type Note } from './song'
+import { INSTRUMENTS, STEPS_PER_BAR, clamp, cleanNotes, newId, normalizeSong, spelled, type Instrument, type Note } from './song'
 import {
   MAX_BARS, MAX_PARTS, MAX_SECONDS, MAX_SECTIONS, MAX_SLOTS, applyLoop, dropSilentParts, flatten, isBlank, kindOf, layout, loopOf, newSection, newSlot, nextName, normalizeProject,
   relayout, songSeconds, stepSeconds, type Part, type Project, type Section
@@ -13,8 +13,11 @@ import type { ChatTurn } from './ipc'
 import { lyricBlocks, lyricsBySlot } from './lyricTiming'
 import { ideaContext } from './lyrics'
 import type { NoteText } from './notes'
+import { FINISH_SCHEMA, jobOf, normalizeWish, startingSound, type Job, type Wish } from './finish'
 import { ideaText } from './planner'
+import { CRAFT, FEEL_GUIDE, namesIn, SOUND_SCHEMA, soundText, withoutNames } from './style'
 import { countSyllables } from './syllables'
+import { keepVersion } from './versions'
 import { isMelodyPart } from './vocals/tune'
 
 export interface ComposeSongRequest {
@@ -23,8 +26,10 @@ export interface ComposeSongRequest {
   history: ChatTurn[]
   /** Change just this section; leave out to work on the whole song. */
   section?: string
-  /** 'melody': write only a "Vocal" guide melody over the music that is there. */
-  task?: 'melody'
+  /** 'melody': write only a "Vocal" guide melody over the music that is there. 'part': rewrite one instrument. */
+  task?: 'melody' | 'part'
+  /** The instrument to rewrite, for 'part'. */
+  part?: string
   /** The musician's notes behind the song's plan. */
   notes?: NoteText[]
 }
@@ -38,6 +43,8 @@ interface PlanPart {
   name: string
   instrument: Instrument
   volume: number
+  /** What the style asks of its sound and playing. */
+  wish?: Wish
 }
 interface PlanSection {
   name: string
@@ -54,13 +61,18 @@ export interface SongPlan {
   parts: PlanPart[]
   sections: PlanSection[]
   order: string[]
+  /** The recipe for the whole sound, in words. */
+  sound?: string
+  /** Give instruments that are already there the plan's sound too. */
+  remix?: boolean
 }
 
 const PLAN_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['message', 'title', 'bpm', 'key', 'swing', 'instruments', 'sections', 'order'],
+  required: ['sound', 'message', 'title', 'bpm', 'key', 'swing', 'instruments', 'remix', 'sections', 'order'],
   properties: {
+    sound: SOUND_SCHEMA,
     message: { type: 'string', description: 'One to three sentences to the musician about the song or what you changed.' },
     title: { type: 'string' },
     bpm: { type: 'integer', description: '40 to 220.' },
@@ -72,14 +84,16 @@ const PLAN_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'instrument', 'volume'],
+        required: ['name', 'instrument', 'volume', 'finish'],
         properties: {
           name: { type: 'string', description: 'Unique, e.g. "Drums", "Rhodes", "Vocal".' },
           instrument: { type: 'string', enum: [...INSTRUMENTS] },
-          volume: { type: 'number', description: '0 to 1.' }
+          volume: { type: 'number', description: '0 to 1. Riff balances the levels itself; use this to push one forward or hold one back.' },
+          finish: FINISH_SCHEMA
         }
       }
     },
+    remix: { type: 'boolean', description: 'True only when the musician asked for a different sound or mix, so instruments that are already there should get their "finish" from this plan too.' },
     sections: {
       type: 'array',
       description: 'Each different section once, however often it plays.',
@@ -107,11 +121,15 @@ const PLAN_SYSTEM = `You are the producer inside Riff, a music studio. A musicia
 Instruments, chosen by id (name and comfortable range in brackets):
 ${instrumentGuide()}
 
+${FEEL_GUIDE}
+
 Planning a new song:
 - Aim for 2:15 to 3:30 in total unless they ask for something else. One bar is four beats, so length in seconds = bars * 240 / bpm. Streaming listeners decide quickly: get to the voice within about 10 to 15 seconds and to the first chorus within about 50.
 - Give it a real shape. Build and release energy by adding, removing and changing instruments between sections, not by repeating one loop. A last chorus that lifts, or a stripped-back bridge, is worth its own section.
 - Reuse sections that should sound the same: list the name twice in the order. Verses usually share one section.
-- Pick instruments that suit the style, each with a clear role. Keep the set small enough to hear every part.
+- Pick instruments that suit the style, each with a clear role. The ones marked * sound best, so use those unless the style really needs another. Keep the set small enough to hear every part.
+- Write briefs like a producer talking to players: the pattern and who leans on what, chords by name with their colours, where it opens up and where it drops out. Give the song one hook a listener would remember.
+- Set each instrument's finish the way a mixer in that style would. 0 everywhere is a valid answer for a plain, natural sound.
 - If they want a melody to sing, include an instrument named exactly "Vocal" (instrument "lead" unless they say otherwise). It is a guide for the singer: one note per syllable, about C4 to A5.
 - If the song has lyrics, follow their sections and mood, and give each lyric section enough bars to sing its lines. Each header says how many syllables follow it. Singing is comfortable at up to 3 syllables a second, so a section needs at least syllables × bpm ÷ 720 bars, rounded up to an even number, plus room to breathe.
 
@@ -131,10 +149,13 @@ How the studio works:
 - Comfortable ranges:
 ${instrumentGuide()}
 
+${CRAFT}
+
 Write music that sounds intentional and like one song:
 - Follow the brief's chords and roles. Leave out instruments that should be silent here.
 - Take motifs, rhythms, voicings and register from the sections already written, and develop them.
-- Give basslines and melodies shape and repetition with variation. Vary velocity for groove. Leave space for the singer: busy parts sit in the gaps.
+- Follow the sound the song is going for, down to how each instrument would really be played in it.
+- Leave space for the singer: busy parts sit in the gaps.
 - Lead into the next section in the last bar (a fill, a pickup, a stop), and land on the downbeat of this one.
 - A "Vocal" part is a guide melody for a person to learn and sing: one note per syllable of the lyrics for this section, stressed syllables on strong beats, at least 2 steps of rest between lines, about C4 to A5. Most steps between notes are small, and lines that match have matching melodies. Never crowd it: use the whole section, hold the ends of lines, and keep to the shortest note length you are given.
 - LOCKED parts are the musician's own playing. They are kept as they are, so write the others to fit them and leave them out of your answer.`
@@ -165,6 +186,7 @@ export function describeSong(p: Project): string {
   if (isBlank(p)) return '(empty: nothing composed yet)'
   const lines = [`"${p.title}", ${p.bpm} bpm, ${p.key}, swing ${p.swing}, ${mmss(songSeconds(p))} long.`]
   lines.push(`Instruments: ${p.parts.map((x) => `${x.name} (${x.instrument}, volume ${x.volume}${x.locked ? ', LOCKED' : ''})`).join('; ') || 'none'}.`)
+  if (p.sound) lines.push(`Sound: ${p.sound}.`)
   for (const s of p.sections) {
     const playing = p.parts.filter((x) => s.notes[x.id]?.length).map((x) => `${x.name} (${s.notes[x.id].length} notes)`)
     lines.push(`Section "${s.name}": ${s.bars} bars. ${playing.length ? `Plays ${playing.join(', ')}.` : 'Empty.'}`)
@@ -205,9 +227,16 @@ const turns = (history: ChatTurn[]) => history.slice(-8).map((t) => ({ role: t.r
 
 /** Trust nothing in a plan: unique names, sane sizes, and an order that only uses real sections. */
 export function normalizePlan(raw: Record<string, unknown>, project: Project): SongPlan {
-  const base = normalizeSong({ title: raw.title, bpm: raw.bpm, key: raw.key, swing: raw.swing, bars: 1, tracks: raw.instruments })
+  // Names were for understanding the request; what is made from it stands on its own.
+  const names = namesIn(raw.sound)
+  const plain = (v: unknown) => (typeof v === 'string' ? withoutNames(v, names) : '')
+  const given = (Array.isArray(raw.instruments) ? raw.instruments : []) as (Record<string, unknown> | null)[]
+  const base = normalizeSong({ title: plain(raw.title), bpm: raw.bpm, key: raw.key, swing: raw.swing, bars: 1, tracks: given.map((x) => ({ ...x, name: plain(x?.name) })) })
   const parts: PlanPart[] = []
-  for (const t of base.tracks) if (!parts.some((x) => same(x.name, t.name))) parts.push({ name: t.name, instrument: t.instrument, volume: t.volume })
+  base.tracks.forEach((t, i) => {
+    if (parts.some((x) => same(x.name, t.name))) return
+    parts.push({ name: t.name, instrument: t.instrument, volume: t.volume, wish: normalizeWish(given[i]?.finish) })
+  })
   const sections: PlanSection[] = []
   for (const x of Array.isArray(raw.sections) ? raw.sections : []) {
     const r = (x ?? {}) as Record<string, unknown>
@@ -217,7 +246,7 @@ export function normalizePlan(raw: Record<string, unknown>, project: Project): S
     // Only a section that exists can be kept.
     const write = r.write !== false || !old
     const bars = write && typeof r.bars === 'number' && Number.isFinite(r.bars) ? clamp(Math.round(r.bars), 1, MAX_BARS) : (old?.bars ?? 8)
-    sections.push({ name, bars, write, brief: typeof r.brief === 'string' ? r.brief : '' })
+    sections.push({ name, bars, write, brief: plain(r.brief) })
   }
   const order = (Array.isArray(raw.order) ? raw.order : []).flatMap((n) => {
     const s = typeof n === 'string' ? sections.find((x) => same(x.name, n)) : undefined
@@ -235,7 +264,7 @@ export function normalizePlan(raw: Record<string, unknown>, project: Project): S
   return {
     message: typeof raw.message === 'string' && raw.message ? raw.message : 'Done.',
     title: base.title, bpm: base.bpm, key: base.key, swing: base.swing, parts, sections,
-    order: fits
+    order: fits, sound: soundText(raw.sound), remix: raw.remix === true
   }
 }
 
@@ -243,11 +272,16 @@ export function normalizePlan(raw: Record<string, unknown>, project: Project): S
 export function applyPlan(p: Project, plan: SongPlan): Project {
   const locked = p.parts.filter((x) => x.locked)
   const parts: Part[] = [...locked]
+  const seats: Record<Job, number> = { drums: 0, bass: 0, chords: 0, pad: 0, color: 0, guide: 0 }
   for (const x of plan.parts) {
     if (parts.length >= MAX_PARTS) break
     if (parts.some((y) => same(y.name, x.name))) continue
     const old = p.parts.find((y) => same(y.name, x.name))
-    parts.push(old ? { ...old, instrument: x.instrument, volume: x.volume } : { id: newId(), ...x, muted: false, locked: false })
+    const { wish, ...info } = x
+    const job = jobOf(x)
+    const sound = startingSound(x, wish, undefined, seats[job]++)
+    // What the musician has set stays, unless a different sound is what they asked for.
+    parts.push(old ? { ...old, ...info, ...(plan.remix ? sound : {}) } : { id: newId(), ...info, ...sound, muted: false, locked: false })
   }
   // An instrument the plan forgot still plays in the sections it left alone.
   const keeping = plan.sections.filter((s) => !s.write).map((s) => p.sections.find((x) => same(x.name, s.name))!)
@@ -280,18 +314,19 @@ export function applyPlan(p: Project, plan: SongPlan): Project {
   const lockedMusic = locked.length > 0 || p.lanes.some((l) => l.clips.length)
   const next: Project = {
     // A title the musician chose for their plan stays.
-    ...p, title: p.idea?.title === p.title ? p.title : plan.title, swing: plan.swing, parts,
+    ...p, title: p.idea?.title === p.title ? p.title : plan.title, swing: plan.swing, parts, ...(plan.sound ? { sound: plan.sound } : {}),
     bpm: lockedMusic ? p.bpm : plan.bpm, key: lockedMusic ? p.key : plan.key
   }
   return normalizeProject(relayout(next, { sections, slots }))
 }
 
 const notesJson = (p: Project, s: Section) =>
-  JSON.stringify(p.parts.filter((x) => s.notes[x.id]?.length).map((x) => ({ instrument: x.name, notes: s.notes[x.id] })))
+  JSON.stringify(p.parts.filter((x) => s.notes[x.id]?.length).map((x) => ({ instrument: x.name, notes: spelled(s.notes[x.id]) })))
 
 function planText(p: Project, plan: SongPlan): string {
   return [
     `Song: "${p.title}", ${p.bpm} bpm, ${p.key}, swing ${p.swing}.`,
+    ...(p.sound ? [`Sound: ${p.sound}.`] : []),
     `Instruments: ${p.parts.map((x) => `${x.name} (${x.instrument}${x.locked ? ', LOCKED' : ''})`).join('; ')}.`,
     `Order: ${plan.order.join(' > ')}.`,
     ...plan.sections.map((s) => `"${s.name}" (${s.bars} bars): ${s.brief}`)
@@ -307,7 +342,7 @@ async function writeSection(ai: AiContext, p: Project, plan: SongPlan, target: P
     planText(p, plan) + lyricsBlock(p),
     ...done.map((s) => `Already written, "${s.name}" (${s.bars} bars):\n${notesJson(p, s)}`)
   ].join('\n\n')
-  const lockedNotes = mine.length ? `\n\nLOCKED parts in this section, already there:\n${JSON.stringify(mine.map((x) => ({ instrument: x.name, notes: section.notes[x.id] })))}` : ''
+  const lockedNotes = mine.length ? `\n\nLOCKED parts in this section, already there:\n${JSON.stringify(mine.map((x) => ({ instrument: x.name, notes: spelled(section.notes[x.id]) })))}` : ''
   const res = await callJson<{ parts?: unknown }>(ai, {
     system: SECTION_SYSTEM,
     messages: [
@@ -375,6 +410,31 @@ async function composeMelody(ai: AiContext, req: ComposeSongRequest, stage: OnSt
   if (!res.ok) return res
   if (!res.project.parts.some(isGuide)) return { ok: false, error: 'No melody came back. Try again.' }
   return { ...res, project: { ...res.project, parts: res.project.parts.map((x) => ({ ...x, locked: held.has(x.id) })) } }
+}
+
+/** One instrument written again, with everything around it as it is. What it played before is kept as a version. */
+async function composePart(ai: AiContext, req: ComposeSongRequest, stage: OnStage): Promise<ComposeSongResult> {
+  const p = req.project
+  const part = p.parts.find((x) => x.id === req.part)
+  if (!part) return { ok: false, error: 'That instrument is no longer in the song.' }
+  const here = (s: Section) => (req.section ? s.id === req.section : !!s.notes[part.id]?.length)
+  const plays = (s: Section) => (s.notes[part.id]?.length ? `What it plays there now:\n${JSON.stringify(spelled(s.notes[part.id]))}` : 'It is silent there now.')
+  const plan: SongPlan = {
+    message: `Here is another ${part.name}. The one you had is still there: flip between them on its track.`,
+    title: p.title, bpm: p.bpm, key: p.key, swing: p.swing,
+    parts: [{ name: part.name, instrument: part.instrument, volume: part.volume }],
+    sections: p.sections.map((s) => ({
+      name: s.name, bars: s.bars, write: here(s),
+      brief: here(s) ? `Rewrite only the ${part.name}, for the musician's request and to fit what the others play. Keep what they didn't ask to change. ${plays(s)}` : ''
+    })),
+    order: layout(p).map((l) => l.section.name)
+  }
+  if (!plan.sections.some((s) => s.write)) return { ok: false, error: `The ${part.name} doesn't play anywhere yet. Choose a section for it first.` }
+  const held = new Set(p.parts.filter((x) => x.locked).map((x) => x.id))
+  const res = await writePlan(ai, { ...p, parts: p.parts.map((x) => ({ ...x, locked: x.id !== part.id })) }, plan, req.prompt, stage, true)
+  if (!res.ok) return res
+  const parts = p.parts.map((x) => ({ ...(res.project.parts.find((y) => y.id === x.id) ?? x), locked: held.has(x.id) }))
+  return { ...res, project: keepVersion(p, { ...res.project, parts }, part.id) }
 }
 
 /** Write the first new section, then the others side by side with that one to follow. */
@@ -448,7 +508,13 @@ async function composeOne(ai: AiContext, req: ComposeSongRequest, stage: OnStage
     prompt: req.prompt, song: loop, history: req.history, lockedTrackIds: loop.tracks.filter((t) => t.locked).map((t) => t.id)
   }, context)
   if (!res.ok) return res
-  const next = applyLoop(p, section.id, res.song, others.length ? 'here' : 'everywhere')
+  // Instruments that are new here start out mixed, like the ones in a planned song.
+  const seats: Record<Job, number> = { drums: 0, bass: 0, chords: 0, pad: 0, color: 0, guide: 0 }
+  const tracks = res.song.tracks.map((t) => {
+    const seat = seats[jobOf(t, t.notes)]++
+    return p.parts.some((x) => x.id === t.id) ? t : { ...t, ...startingSound(t, {}, t.notes, seat) }
+  })
+  const next = applyLoop(p, section.id, { ...res.song, tracks }, others.length ? 'here' : 'everywhere')
   return { ok: true, project: normalizeProject(dropSilentParts(next)), message: res.message }
 }
 
@@ -464,7 +530,7 @@ function uniqueNames(p: Project): Project {
 }
 
 export function composeSong(ai: AiContext, req: ComposeSongRequest, stage: OnStage = () => {}): Promise<ComposeSongResult> {
-  const run = req.task === 'melody' ? composeMelody : req.section ? composeOne : composeWhole
+  const run = req.task === 'melody' ? composeMelody : req.task === 'part' ? composePart : req.section ? composeOne : composeWhole
   return run(ai, { ...req, project: uniqueNames(req.project) }, stage)
 }
 
