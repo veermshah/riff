@@ -1,0 +1,24 @@
+/* Your account, in Settings, and its word next to "Saved" in the top bar. */
+.account { display: flex; flex-direction: column; gap: 16px; }
+.account form { display: flex; flex-direction: column; gap: 12px; }
+.account .link { padding: 0; }
+.account .who { overflow-wrap: anywhere; user-select: text; }
+.account .fold p { margin: 8px 0 0; }
+.account .fold form { margin-top: 12px; }
+.account .setup-row > p { flex: 1 1 260px; }
+.account .spinner { vertical-align: -4px; margin-right: 6px; }
+/* A question that is waiting for an answer: yellow, like everything that is the musician's own. */
+.account-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 10px; border: 1.5px solid var(--overprint); border-radius: 7px; background: rgba(255, 190, 20, 0.4); color: var(--overprint); }
+.account-field { display: flex; flex-direction: column; gap: 7px; }
+.account-field > label { font-weight: 700; }
+.account-field .setup-row { flex-wrap: nowrap; }
+.account-field input { flex: 1; min-width: 0; padding: 9px 11px 7px; user-select: text; }
+.account-list { list-style: none; margin: 0; padding: 0; }
+.account-list li { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 9px 0 7px; border-top: 1px dashed var(--hair); }
+.account-list .grow { flex: 1 1 220px; min-width: 0; }
+.account-list strong { display: block; overflow-wrap: anywhere; }
+.account-list li span:not(.grow) { font-size: 13px; color: var(--soft); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+button.sync-status { padding: 0; font-weight: 400; text-decoration-style: dotted; }
+button.sync-status.bad { display: inline-flex; color: var(--red); font-weight: 700; }

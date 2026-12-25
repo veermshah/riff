@@ -1,8 +1,12 @@
 {
-  "name": "ai-music-studio",
+  "name": "riff",
   "productName": "Riff",
+  "desktopName": "riff-studio.desktop",
   "version": "0.1.0",
-  "description": "Desktop studio for composing music with Claude",
+  "description": "A studio for writing, singing and releasing your own songs",
+  "homepage": "https://riff-studio-one.vercel.app",
+  "repository": "github:veermshah/riff",
+  "author": "Veer Shah",
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
@@ -12,11 +16,18 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "dev:web": "vite --config vite.web.config.ts",
-    "build:web": "vite build --config vite.web.config.ts"
+    "build:web": "vite build --config vite.web.config.ts",
+    "notices": "node scripts/notices.mjs",
+    "pack": "electron-vite build && electron-builder --dir && node scripts/check-package.mjs",
+    "dist": "electron-vite build && electron-builder && node scripts/check-package.mjs"
   },
   "license": "MIT",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.11.0",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@breezystack/lamejs": "^1.2.7",
+    "fflate": "^0.8.4",
+    "mediabunny": "^1.66.8",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tone": "^15.1.22"
@@ -27,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

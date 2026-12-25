@@ -1,91 +1,69 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { USAGE_URL } from '@shared/chatgpt'
 import type { Settings } from '@shared/ipc'
-import { api, isDesktop } from '../lib/api'
+import { AccountSettings } from './AccountSettings'
+import { AiSettings } from './AiSettings'
+import { CloseIcon } from './Icons'
 
 interface Props {
   settings: Settings
-  /** First-run version: shown when you try to create before adding a key. */
+  /** First-run version: shown when you ask for something before an AI is connected. */
   setup?: boolean
+  onChange: (s: Settings) => void
+  /** Setup is done: carry on with what was asked. */
+  onReady: () => void
   onClose: () => void
-  onSaved: (s: Settings) => void
 }
 
-const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (default)' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (faster, cheaper)' },
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 (most capable)' }
-]
+export function SettingsModal({ settings, setup, onChange, onReady, onClose }: Props) {
+  /** Shown once, after the first sign-in with ChatGPT. */
+  const [notice, setNotice] = useState(false)
+  const done = () => (setup ? onReady() : setNotice(false))
+  const leave = notice ? done : onClose
 
-export function SettingsModal({ settings, setup, onClose, onSaved }: Props) {
-  const [key, setKey] = useState('')
-  const [model, setModel] = useState(settings.model)
-  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') leave() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
-  const save = async () => {
-    setSaving(true)
-    let s = settings
-    if (key.trim()) s = await api.setApiKey(key)
-    if (model !== settings.model) s = await api.setModel(model)
-    setSaving(false)
-    onSaved(s)
+  if (notice) {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal" role="dialog" aria-modal="true" aria-label="You're using your ChatGPT plan">
+          <h2>You're using your ChatGPT plan</h2>
+          <p className="modal-intro">
+            The songs and lyrics you ask Riff for now count towards it. You can see how much Riff uses, and set a limit for it, in ChatGPT's settings.
+          </p>
+          <div className="modal-actions">
+            <a href={USAGE_URL} target="_blank" rel="noreferrer">Manage usage</a>
+            <span className="spacer" />
+            <button className="primary" autoFocus onClick={done}>Got it</button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        {setup ? (
-          <>
-            <h2>One quick step before Claude composes</h2>
-            <p className="modal-intro">
-              Riff runs on your own Anthropic API key. Paste it once and every song after this starts right away.{' '}
-              <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Get a key ↗</a>
-            </p>
-          </>
-        ) : (
-          <h2>Settings</h2>
-        )}
-        <label>
-          Anthropic API key
-          <input
-            type="password"
-            value={key}
-            autoFocus
-            placeholder={settings.hasApiKey ? '•••••••• saved — paste a new key to replace' : 'sk-ant-…'}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (key.trim() || !setup)) save()
-            }}
-          />
-          <small>
-            {isDesktop
-              ? 'Stored on this computer, encrypted with your OS keychain. Falls back to the ANTHROPIC_API_KEY environment variable.'
-              : 'Stored only in this browser. Requests go straight from your browser to api.anthropic.com; this site never sees your key.'}
-          </small>
-        </label>
-        {!setup && (<label>
-          Model
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            {MODELS.map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
-            ))}
-            {!MODELS.some((m) => m.id === model) && <option value={model}>{model}</option>}
-          </select>
-        </label>)}
-        <div className="modal-actions">
-          {settings.hasApiKey && !setup && (
-            <button
-              className="danger"
-              onClick={async () => onSaved(await api.setApiKey(''))}
-            >
-              Remove saved key
-            </button>
-          )}
+      <div className="modal wide setup settings" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{setup ? 'Who should write for you?' : 'Settings'}</h2>
           <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={saving || (setup && !key.trim())} onClick={save}>
-            {setup ? 'Save and create' : 'Save'}
-          </button>
+          <button className="icon" onClick={onClose} title="Close" aria-label="Close"><CloseIcon /></button>
         </div>
+        {setup && <p className="modal-intro">Riff needs an AI to write music and words. Connect one once, and it carries on with what you just asked for.</p>}
+        <AiSettings
+          settings={settings}
+          setup={setup}
+          onChange={onChange}
+          onConnected={(first) => {
+            if (first) setNotice(true)
+            else if (setup) onReady()
+          }}
+        />
+        {!setup && <AccountSettings />}
       </div>
     </div>
   )

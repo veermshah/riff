@@ -1,27 +1,14 @@
-import { callStructured } from './claude'
+import { callStructured, type AiContext } from './claude'
 import { DRUM_SOUNDS, INSTRUMENTS, STEPS_PER_BAR, midiToPitch, normalizeSong, type Song, type Track } from './song'
 import { instrumentGroups } from './instruments'
+import { NOTE_SCHEMA } from './noteSchema'
 import type { ComposeRequest, ComposeResult } from './ipc'
 
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+export { NOTE_SCHEMA }
+export const DEFAULT_MODEL = 'claude-opus-5-6'
 
 // JSON schema for structured output. Numeric ranges live in descriptions
 // because they're enforced afterwards by normalizeSong().
-const NOTE_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['pitch', 'start', 'length', 'velocity'],
-  properties: {
-    pitch: {
-      type: 'string',
-      description: `Pitch like "C4", "F#2", "Bb3". On drum kit tracks use one of: ${DRUM_SOUNDS.join(', ')}.`
-    },
-    start: { type: 'integer', description: '16th-note step from the start of the loop (0-based).' },
-    length: { type: 'integer', description: 'Duration in 16th-note steps (>= 1).' },
-    velocity: { type: 'number', description: 'Loudness 0.05 to 1.' }
-  }
-} as const
-
 export const SONG_RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -118,17 +105,17 @@ export function restoreLocked(song: Song, previous: Song, lockedIds: string[]): 
   return { ...song, tracks }
 }
 
-/** Parse Claude's text output into a validated song, keeping ids and mute state of tracks that survive. */
+/** Parse the AI's text output into a validated song, keeping ids and mute state of tracks that survive. */
 export function parseComposeOutput(text: string, previous: Song, lockedIds: string[] = []): ComposeResult {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { ok: false, error: 'Claude returned something that is not valid JSON. Try again.' }
+    return { ok: false, error: "The answer came back in a form Riff can't read. Try again." }
   }
   const obj = parsed as { message?: unknown; song?: unknown }
   if (!obj || typeof obj !== 'object' || !obj.song) {
-    return { ok: false, error: 'Claude did not return a song. Try again.' }
+    return { ok: false, error: 'No song came back. Try again.' }
   }
   const song = normalizeSong(obj.song)
   const byName = new Map(previous.tracks.map((t) => [t.name.toLowerCase(), t]))
@@ -147,27 +134,19 @@ export function parseComposeOutput(text: string, previous: Song, lockedIds: stri
   return { ok: true, song: { ...next, lyrics: previous.lyrics, vocals }, message }
 }
 
-export async function compose(
-  apiKey: string,
-  model: string,
-  req: ComposeRequest,
-  onProgress: (chars: number) => void,
-  signal?: AbortSignal,
-  opts: { browser?: boolean } = {}
-): Promise<ComposeResult> {
-  const res = await callStructured({
-    apiKey,
-    model,
+/**
+ * Write or revise one loop. `context` describes the rest of the song when the
+ * loop is one of its sections.
+ */
+export async function compose(ai: AiContext, req: ComposeRequest, context = ''): Promise<ComposeResult> {
+  const res = await callStructured(ai, {
     system: SYSTEM_PROMPT,
     messages: [
       ...req.history.slice(-8).map((t) => ({ role: t.role, content: t.text })),
-      { role: 'user' as const, content: userContent(req) }
+      { role: 'user' as const, content: context ? `${context}\n\n${userContent(req)}` : userContent(req) }
     ],
     schema: SONG_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
-    onProgress,
-    signal,
-    browser: opts.browser,
-    tooLongMessage: 'The song was too long to finish. Ask for fewer bars or tracks.'
+    tooLongMessage: 'That was too long to finish. Ask for fewer bars or instruments.'
   })
   if (!res.ok) return res
   return parseComposeOutput(res.text, req.song, req.lockedTrackIds ?? [])

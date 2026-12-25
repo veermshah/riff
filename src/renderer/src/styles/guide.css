@@ -1,0 +1,14 @@
+/* A computer voice to learn the tune from */
+.guide .setup-row { gap: 10px 14px; }
+.guide .setup-row .vocal-status { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
+.guide-about, .guide-note { font-size: 13px; color: var(--soft); }
+.guide-load { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.guide-load p { margin: 0; flex: 1 1 340px; max-width: 74ch; }
+.guide-load progress { flex: 1 1 200px; max-width: 420px; height: 14px; border: 1.5px solid var(--ink); border-radius: 3px; background: transparent; appearance: none; overflow: hidden; }
+.guide-load progress::-webkit-progress-bar { background: transparent; }
+.guide-load progress::-webkit-progress-value { background: var(--pink); }
+.guide-load progress::-moz-progress-bar { background: var(--pink); }
+.guide-note .link { padding: 0; font-weight: 400; }
+.sheet .guide button.link:hover:not(:disabled) { color: var(--yellow); }
+/* Red ink can't be read on the blue plate. */
+.sheet .guide .error-text { color: var(--yellow); font-weight: 700; }

@@ -1,0 +1,132 @@
+# How the desktop app is packaged. `npm run pack` makes an unpacked app to try,
+# `npm run dist` makes the installers for the computer it runs on.
+# The file names have no version in them on purpose: the website links to
+# github.com/veermshah/riff/releases/latest/download/<name>, which must not change
+# (src/shared/downloads.ts).
+appId: com.veermshah.riff
+productName: Riff
+copyright: Copyright © 2026 Veer Shah
+directories:
+  output: release
+  buildResources: build
+
+# Only what electron-vite built. Everything is bundled, so there are no node_modules.
+files:
+  - out/**
+  - package.json
+  - '!node_modules'
+  - '!**/*.map'
+  # Beside the app instead of inside it, where Help > Licences and credits can open it.
+  - '!out/renderer/third-party-notices.txt'
+extraResources:
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: src/renderer/public/third-party-notices.txt
+    to: third-party-notices.txt
+asar: true
+# Riff is in English, and Chromium's other 50-odd languages are 40 MB.
+electronLanguages: [en, en-US]
+# Nothing here is a native module.
+npmRebuild: false
+publish: null
+
+electronFuses:
+  # Stays on: the Riff connector starts a small bridge script with this same
+  # binary (ELECTRON_RUN_AS_NODE), so nobody has to install Node.
+  runAsNode: true
+  # Stays on: the page is loaded from file://, and reads its samples from there.
+  grantFileProtocolExtraPrivileges: true
+  # Riff keeps no cookies, and turning this on makes macOS ask for the keychain at every start.
+  enableCookieEncryption: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+
+fileAssociations:
+  - ext: riff
+    name: Riff project
+    description: Riff project
+    # Not application/x-riff, which already means WAV and AVI containers.
+    mimeType: application/vnd.veermshah.riff-project
+    role: Editor
+    rank: Owner
+
+mac:
+  category: public.app-category.music
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  artifactName: Riff-mac-${arch}.${ext}
+  # Signed with no certificate ("ad hoc"): Apple silicon refuses to run anything
+  # with no signature at all. macOS still warns on the first open.
+  identity: '-'
+  hardenedRuntime: true
+  # The entitlements allow the microphone (without that a hardened app records
+  # silence), Chromium's just-in-time compiler, and loading Electron's framework,
+  # which shares no signing team with an app that has no certificate.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Riff uses the microphone to record you singing. Recordings stay on this computer unless you share them.
+    # Not used, and Electron's own wording for these would only worry people.
+    NSCameraUsageDescription: Riff doesn't use the camera.
+    NSAudioCaptureUsageDescription: Riff doesn't record other apps.
+    NSBluetoothAlwaysUsageDescription: Riff doesn't use Bluetooth.
+    NSBluetoothPeripheralUsageDescription: Riff doesn't use Bluetooth.
+  darkModeSupport: false
+
+dmg:
+  title: Riff
+  writeUpdateInfo: false
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  artifactName: Riff-windows-${arch}.${ext}
+
+nsis:
+  oneClick: true
+  perMachine: false
+  # One installer per kind of computer, or each download would hold both.
+  buildUniversalInstaller: false
+  # Removing the app never removes songs.
+  deleteAppDataOnUninstall: false
+  shortcutName: Riff
+  uninstallDisplayName: Riff
+  differentialPackage: false
+
+linux:
+  category: AudioVideo;Audio;Music;
+  icon: build/icons
+  synopsis: A studio for making and singing your own songs
+  maintainer: veermshah <veermshah@users.noreply.github.com>
+  vendor: Riff
+  executableName: riff-studio
+  syncDesktopName: true
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  artifactName: Riff-linux-x64.${ext}
+  desktop:
+    entry:
+      Name: Riff
+      Keywords: music;song;recording;vocals;autotune;studio;
+
+deb:
+  packageName: riff-studio
+  priority: optional
+  # electron-builder's own list, and the sound library it leaves out.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libgbm1, libasound2]
+
+toolsets:
+  # The AppImage runtime that needs no FUSE 2, which new Ubuntu versions don't have.
+  appimage: 1.0.3

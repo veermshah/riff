@@ -1,6 +1,8 @@
-// The song model shared by the main process (Claude composes it) and the
-// renderer (plays and edits it). Time is measured in 16th-note steps.
+// One loop: the shape a section of a song has while it is being composed,
+// played by hand or edited in the piano roll. A whole song is a Project
+// (project.ts), which is made of these. Time is measured in 16th-note steps.
 
+import { normalizeMix, type ChannelMix } from './mixer'
 import { INSTRUMENT_IDS, isBassRole, isDrumKit, isInstrument, type InstrumentId } from './instruments'
 
 export const STEPS_PER_BAR = 16
@@ -32,6 +34,8 @@ export interface Track {
   muted: boolean
   /** Played by hand: Claude must not change it. */
   locked: boolean
+  /** Tone, dynamics and effects; absent means the defaults (mixer.ts). */
+  mix?: Partial<ChannelMix>
   notes: Note[]
 }
 
@@ -44,6 +48,38 @@ export interface TuneSettings {
   speed: number
   /** Pull to the notes of the Vocal track when there is one, else to the key. */
   followMelody: boolean
+  /** 0..1: how much of the voice's own unsteadiness inside a note stays. Takes from older versions leave this and the ones below out. */
+  humanize?: number
+  /** 0..2: how much of the sung vibrato stays; 1 is as sung. */
+  vibrato?: number
+  /** Semitones the size of the voice moves: up is smaller and brighter. */
+  formant?: number
+  /** Notes to pull to (0 is C, 11 is B) when the singer picked their own instead of the key's. */
+  notes?: number[]
+}
+
+export type FullTune = Required<Omit<TuneSettings, 'notes'>> & Pick<TuneSettings, 'notes'>
+
+/** Fill in what older takes don't say. Their faster settings also flattened the vibrato, so that is kept. */
+export const fullTune = (t: TuneSettings): FullTune => ({
+  ...t, humanize: t.humanize ?? clamp(t.speed / 0.2, 0, 1), vibrato: t.vibrato ?? clamp((t.speed - 0.01) / 0.04, 0, 1), formant: t.formant ?? 0
+})
+
+export function normalizeTune(raw: unknown): TuneSettings {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const some = (key: 'humanize' | 'vibrato' | 'formant', lo: number, hi: number) => (typeof r[key] === 'number' ? { [key]: clamp(num(r[key], 0), lo, hi) } : {})
+  const notes = Array.isArray(r.notes) ? [...new Set(r.notes.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 12))].sort((a, b) => a - b) : []
+  // Brand new settings come whole; ones from an older version keep their gaps.
+  const base = 'speed' in r || 'strength' in r ? { on: true, strength: DEFAULT_TUNE.strength, speed: DEFAULT_TUNE.speed, followMelody: true } : DEFAULT_TUNE
+  return {
+    ...base,
+    on: r.on !== false,
+    strength: clamp(num(r.strength, DEFAULT_TUNE.strength), 0, 1),
+    speed: clamp(num(r.speed, DEFAULT_TUNE.speed), 0, 0.5),
+    followMelody: r.followMelody !== false,
+    ...some('humanize', 0, 1), ...some('vibrato', 0, 2), ...some('formant', -6, 6),
+    ...(notes.length ? { notes } : {})
+  }
 }
 
 export const VOICES = ['aria', 'leo', 'robo'] as const
@@ -70,7 +106,7 @@ export interface VocalTake {
   voice?: VoiceId
 }
 
-export const DEFAULT_TUNE: TuneSettings = { on: true, strength: 0.85, speed: 0.06, followMelody: true }
+export const DEFAULT_TUNE: TuneSettings = { on: true, strength: 1, speed: 0.12, followMelody: true, humanize: 0.5, vibrato: 1, formant: 0 }
 
 export interface Song {
   title: string
@@ -119,11 +155,40 @@ export function midiToPitch(midi: number): string {
 // through here so the renderer can trust the shape.
 // ---------------------------------------------------------------------------
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
-const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
+export const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+
+/** Keep only notes an instrument can play, inside the loop, sorted by start. */
+export function cleanNotes(raw: unknown, instrument: Instrument, totalSteps: number): Note[] {
+  const drums = isDrumKit(instrument)
+  const mono = isBassRole(instrument)
+  const notes: Note[] = []
+  // The same drum hit or pitch can't fire twice at once, and basses play one note at a time.
+  const seen = new Set<string>()
+  for (const n of Array.isArray(raw) ? raw : []) {
+    const nr = (n ?? {}) as Record<string, unknown>
+    const pitch = typeof nr.pitch === 'string' ? nr.pitch.trim() : ''
+    const valid = drums ? (DRUM_SOUNDS as readonly string[]).includes(pitch) : pitchToMidi(pitch) !== null
+    if (!valid) continue
+    const start = Math.round(num(nr.start, -1))
+    if (start < 0 || start >= totalSteps) continue
+    const length = clamp(Math.round(num(nr.length, 1)), 1, totalSteps - start)
+    const key = mono ? `${start}` : `${pitch}@${start}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    notes.push({ pitch, start, length, velocity: clamp(num(nr.velocity, 0.8), 0.05, 1) })
+  }
+  return notes.sort((a, b) => a.start - b.start)
+}
 
 let idCounter = 0
 export const newId = () => `t${Date.now().toString(36)}${(idCounter++).toString(36)}`
+
+/** An id that stays unique across computers, for things that sync: songs, takes, notes, releases. */
+export function uniqueId(prefix = ''): string {
+  const b = crypto.getRandomValues(new Uint8Array(12))
+  return prefix + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+}
 
 export function normalizeSong(raw: unknown): Song {
   const r = (raw ?? {}) as Record<string, unknown>
@@ -131,32 +196,11 @@ export function normalizeSong(raw: unknown): Song {
   const totalSteps = bars * STEPS_PER_BAR
   const tracksRaw = Array.isArray(r.tracks) ? r.tracks : []
 
-  const tracks: Track[] = tracksRaw.slice(0, 12).map((t) => {
+  const tracks: Track[] = tracksRaw.slice(0, 16).map((t) => {
     const tr = (t ?? {}) as Record<string, unknown>
     const instrument: Instrument = isInstrument(tr.instrument) ? tr.instrument : 'keys'
-    const drums = isDrumKit(instrument)
-    const mono = isBassRole(instrument)
-    const notesRaw = Array.isArray(tr.notes) ? tr.notes : []
-    const notes: Note[] = []
-    // The same drum hit or pitch can't fire twice at once, and basses play one note at a time.
-    const seen = new Set<string>()
-    for (const n of notesRaw) {
-      const nr = (n ?? {}) as Record<string, unknown>
-      const pitch = typeof nr.pitch === 'string' ? nr.pitch.trim() : ''
-      const valid =
-        drums
-          ? (DRUM_SOUNDS as readonly string[]).includes(pitch)
-          : pitchToMidi(pitch) !== null
-      if (!valid) continue
-      const start = Math.round(num(nr.start, -1))
-      if (start < 0 || start >= totalSteps) continue
-      const length = clamp(Math.round(num(nr.length, 1)), 1, totalSteps - start)
-      const key = mono ? `${start}` : `${pitch}@${start}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      notes.push({ pitch, start, length, velocity: clamp(num(nr.velocity, 0.8), 0.05, 1) })
-    }
-    notes.sort((a, b) => a.start - b.start)
+    const notes = cleanNotes(tr.notes, instrument, totalSteps)
+    const mix = normalizeMix(tr.mix)
     return {
       id: typeof tr.id === 'string' && tr.id ? tr.id : newId(),
       name: typeof tr.name === 'string' && tr.name ? tr.name.slice(0, 40) : instrument,
@@ -164,6 +208,7 @@ export function normalizeSong(raw: unknown): Song {
       volume: clamp(num(tr.volume, 0.8), 0, 1),
       muted: tr.muted === true,
       locked: tr.locked === true,
+      ...(mix ? { mix } : {}),
       notes
     }
   })
@@ -172,7 +217,6 @@ export function normalizeSong(raw: unknown): Song {
   const vocals: VocalTake[] = vocalsRaw.slice(0, 8).flatMap((v) => {
     const vr = (v ?? {}) as Record<string, unknown>
     if (typeof vr.id !== 'string' || !vr.id) return []
-    const tr = (vr.tune ?? {}) as Record<string, unknown>
     const voice = (VOICES as readonly string[]).includes(vr.voice as string) ? (vr.voice as VoiceId) : undefined
     return [
       {
@@ -183,12 +227,7 @@ export function normalizeSong(raw: unknown): Song {
         duration: clamp(num(vr.duration, 0), 0, 600),
         volume: clamp(num(vr.volume, 0.9), 0, 1),
         muted: vr.muted === true,
-        tune: {
-          on: tr.on !== false,
-          strength: clamp(num(tr.strength, DEFAULT_TUNE.strength), 0, 1),
-          speed: clamp(num(tr.speed, DEFAULT_TUNE.speed), 0, 0.5),
-          followMelody: tr.followMelody !== false
-        },
+        tune: normalizeTune(vr.tune),
         ...(voice ? { voice } : {})
       }
     ]

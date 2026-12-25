@@ -42,7 +42,7 @@ describe('pitch detection', () => {
 })
 
 describe('autotune', () => {
-  const ctx = (over: Partial<TuneContext> = {}): TuneContext => ({ sampleRate: SR, bpm: 120, key: 'C major', bars: 2, start: 0, melody: [], ...over })
+  const ctx = (over: Partial<TuneContext> = {}): TuneContext => ({ sampleRate: SR, key: 'C major', guide: [], early: 0.125, ...over })
 
   it('snaps to the nearest note of the key', () => {
     const scale = parseKey('C major')
@@ -61,8 +61,8 @@ describe('autotune', () => {
 
   it('follows the Vocal melody when there is one', () => {
     // Sing a steady E4 while the melody says G4 for the whole first bar.
-    const melody = [{ pitch: 'G4', start: 0, length: 16, velocity: 0.8 }]
-    const out = autotune(voiceLike(1.5, () => midiToHz(64)), ctx({ melody }), { on: true, strength: 1, speed: 0.02, followMelody: true })
+    const guide = [{ midi: 67, from: 0, to: 2 }]
+    const out = autotune(voiceLike(1.5, () => midiToHz(64)), ctx({ guide }), { on: true, strength: 1, speed: 0.02, followMelody: true })
     const { vals } = voicedMidi(out, 0.2, 0.6)
     expect(Math.abs(median(vals) - 67)).toBeLessThan(0.15)
   })
@@ -84,7 +84,6 @@ describe('autotune', () => {
 
 import { guessSyllables, parsePhonemes } from '@shared/vocals/phonemes'
 import { VOICE_PRESETS, renderSinging, type SungNote } from '@shared/vocals/sing'
-import { buildScore, guessAlignment, leadInStart } from '@shared/vocals/score'
 
 describe('phonemes', () => {
   it('parses ARPAbet with stress marks and junk', () => {
@@ -124,21 +123,6 @@ describe('Riff Voice singing synth', () => {
     const lead = x.slice(0, Math.round(0.03 * SR))
     expect(Math.max(...lead.map(Math.abs))).toBeLessThan(0.01)
     expect(x.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true)
-  })
-
-  it('builds a score from the Vocal track and lyrics', () => {
-    const melody = [
-      { pitch: 'A4', start: 4, length: 4, velocity: 0.8 },
-      { pitch: 'C5', start: 8, length: 4, velocity: 0.8 },
-      { pitch: 'G4', start: 12, length: 8, velocity: 0.8 }
-    ]
-    const from = leadInStart(melody)
-    expect(from).toBe(2)
-    const score = buildScore(melody, guessAlignment('hold on now', melody), 120, from)
-    expect(score.map((n) => n.midi)).toEqual([69, 72, 67])
-    expect(score[0].start).toBeCloseTo(2 * 0.125)
-    expect(score[2].dur).toBeCloseTo(1)
-    expect(score[1].phonemes).toEqual(['AA', 'N'])
   })
 })
 

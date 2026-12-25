@@ -21,6 +21,8 @@ interface Props {
   song: Song
   target: Track | null
   engine: Engine | null
+  /** Where playback is inside this section (steps), or -1. */
+  position: () => number
   playing: boolean
   recording: boolean
   busy: boolean
@@ -110,7 +112,7 @@ export function KeyboardPanel(props: Props) {
       if (!pitches || !p.target) return
       e.preventDefault()
       if (e.repeat || heldRef.current[e.code]) return
-      const startPos = p.engine?.position() ?? -1
+      const startPos = p.position()
       for (const pitch of pitches) p.engine?.noteOn(p.target.id, pitch, 0.8)
       heldRef.current = { ...heldRef.current, [e.code]: { pitches, trackId: p.target.id, startPos } }
       setHeld(heldRef.current)
@@ -126,7 +128,8 @@ export function KeyboardPanel(props: Props) {
       for (const pitch of h.pitches) p.engine?.noteOff(h.trackId, pitch)
       if (!p.recording || h.startPos < 0) return
       const total = p.song.bars * STEPS_PER_BAR
-      const endPos = p.engine?.position() ?? h.startPos
+      const now = p.position()
+      const endPos = now < 0 ? h.startPos : now
       let len = endPos - h.startPos
       if (len < 0) len += total
       const start = Math.round(h.startPos) % total
@@ -219,7 +222,7 @@ export function KeyboardPanel(props: Props) {
           className="primary"
           disabled={busy || !canCompose || !target || playedNotes === 0}
           onClick={props.onBuildBand}
-          title={!canCompose ? 'Add an API key in Settings' : 'Claude writes drums, bass and more around your part'}
+          title={!canCompose ? 'Connect an AI in Settings' : 'Adds drums, bass and more around your part'}
         >
           Build the band around this
         </button>
