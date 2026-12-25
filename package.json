@@ -2,7 +2,7 @@
   "name": "riff",
   "productName": "Riff",
   "desktopName": "riff-studio.desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A studio for writing, singing and releasing your own songs",
   "homepage": "https://riff-studio-one.vercel.app",
   "repository": "github:veermshah/riff",

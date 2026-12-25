@@ -360,6 +360,8 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
               scope={scope}
               sectionName={section.name}
               isLoop={isLoop}
+              study={project.study}
+              onForgetStudy={() => edit((p) => ({ ...p, study: undefined }))}
               onScope={setScope}
               onSend={ask}
               onCancel={composer.cancel}

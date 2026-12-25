@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { openai, type ChatGptAuth } from './openai'
+import { bareJson, jsonOnly, openai, type ChatGptAuth } from './openai'
+import { matchesSchema } from './schema'
+import { once, type Source } from './sources'
 
-export type StructuredResult = { ok: true; text: string } | { ok: false; error: string }
+export type StructuredResult = { ok: true; text: string; sources?: Source[] } | { ok: false; error: string }
 
 /** The musician's own Anthropic API key. */
 export interface AnthropicAuth {
@@ -29,6 +31,8 @@ export interface StructuredCall {
   schema: Record<string, unknown>
   effort?: 'low' | 'medium' | 'high'
   tooLongMessage?: string
+  /** Let the AI look things up on the web, this many times at most. */
+  searches?: number
 }
 
 const BAD_JSON = "The answer came back in a form Riff can't read. Try again."
@@ -50,52 +54,72 @@ export async function callStructured(ai: AiContext, call: StructuredCall): Promi
 const resolveMismatch = (r: StructuredResult | 'mismatch'): StructuredResult => (r === 'mismatch' ? { ok: false, error: BAD_JSON } : r)
 
 /** callStructured, parsed. */
-export async function callJson<T = Record<string, unknown>>(ai: AiContext, call: StructuredCall): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+export async function callJson<T = Record<string, unknown>>(ai: AiContext, call: StructuredCall): Promise<{ ok: true; data: T; sources?: Source[] } | { ok: false; error: string }> {
   const res = await callStructured(ai, call)
   if (!res.ok) return res
   try {
     const data = JSON.parse(res.text) as unknown
-    if (data && typeof data === 'object') return { ok: true, data: data as T }
+    if (data && typeof data === 'object') return { ok: true, data: data as T, ...(res.sources?.length ? { sources: res.sources } : {}) }
   } catch {
     /* reported below */
   }
   return { ok: false, error: BAD_JSON }
 }
 
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 async function anthropic({ auth, onProgress, signal }: AiContext<AnthropicAuth>, c: StructuredCall): Promise<StructuredResult | 'mismatch'> {
   const client = new Anthropic({ apiKey: auth.apiKey, dangerouslyAllowBrowser: auth.browser === true })
+  const messages = [...c.messages]
+  let chars = 0
   try {
-    const stream = client.beta.messages.stream(
-      {
-        model: auth.model,
-        max_tokens: 64000,
-        // The instructions are the same every time, so later calls read them from the cache.
-        system: [{ type: 'text', text: c.system, cache_control: { type: 'ephemeral' } }],
-        messages: c.messages,
-        thinking: { type: 'adaptive' },
-        output_config: { effort: c.effort ?? 'medium', format: { type: 'json_schema', schema: c.schema } },
-        // On a safety decline, let the API re-run on a fallback model in the same call.
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default'
-      },
-      { signal }
-    )
+    for (let turn = 0; ; turn++) {
+      const stream = client.beta.messages.stream(
+        {
+          model: auth.model,
+          max_tokens: 64000,
+          // The instructions are the same every time, so later calls read them from the cache.
+          // Searched answers come with quotes from the web, which a fixed format has no place for, so they are asked for JSON in words and checked here.
+          system: [{ type: 'text', text: c.searches ? jsonOnly(c.system, c.schema) : c.system, cache_control: { type: 'ephemeral' } }],
+          messages,
+          ...(c.searches ? { tools: [{ type: 'web_search_20260318' as const, name: 'web_search' as const, max_uses: c.searches }] } : {}),
+          thinking: { type: 'adaptive' },
+          output_config: { effort: c.effort ?? 'medium', ...(c.searches ? {} : { format: { type: 'json_schema' as const, schema: c.schema } }) },
+          // On a safety decline, let the API re-run on a fallback model in the same call.
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default'
+        },
+        { signal }
+      )
 
-    let chars = 0
-    stream.on('text', (delta) => {
-      chars += delta.length
-      onProgress(chars)
-    })
+      stream.on('text', (delta) => {
+        chars += delta.length
+        onProgress(chars)
+      })
 
-    const final = await stream.finalMessage()
-    if (final.stop_reason === 'refusal') return { ok: false, error: 'Claude declined this request. Try rephrasing it.' }
-    if (final.stop_reason === 'max_tokens') return { ok: false, error: c.tooLongMessage ?? 'The answer was too long to finish.' }
-    if (final.stop_reason === 'schema_enforcement_failed') return 'mismatch'
-    const text = final.content
-      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-    return { ok: true, text }
+      const final = await stream.finalMessage()
+      if (final.stop_reason === 'refusal') return { ok: false, error: 'Claude declined this request. Try rephrasing it.' }
+      if (final.stop_reason === 'max_tokens') return { ok: false, error: c.tooLongMessage ?? 'The answer was too long to finish.' }
+      if (final.stop_reason === 'schema_enforcement_failed') return 'mismatch'
+      // A long search takes a break; sending back what there is so far carries on with it.
+      if (final.stop_reason === 'pause_turn' && turn < 4) {
+        messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] })
+        continue
+      }
+      const said = final.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+      const text = said.map((b) => b.text).join('')
+      if (!c.searches) return { ok: true, text }
+      const json = bareJson(text)
+      if (!matchesSchema(c.schema, parsed(json))) return 'mismatch'
+      const sources = said.flatMap((b) => (b.citations ?? []).flatMap((q) => (q.type === 'web_search_result_location' ? [{ title: q.title ?? '', url: q.url }] : [])))
+      return { ok: true, text: json, sources: once(sources) }
+    }
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError) return { ok: false, error: 'Your API key was rejected. Check it in Settings.' }
     if (err instanceof Anthropic.RateLimitError) return { ok: false, error: 'Rate limited by the API. Wait a moment and try again.' }

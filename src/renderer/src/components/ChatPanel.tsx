@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChatTurn } from '@shared/ipc'
+import type { Study } from '@shared/study'
+import { StudyCard } from './StudyCard'
 
 interface Props {
   turns: (ChatTurn & { error?: boolean })[]
@@ -10,6 +12,9 @@ interface Props {
   scope: 'song' | 'section'
   sectionName: string
   isLoop: boolean
+  /** What was looked up for this song. */
+  study?: Study
+  onForgetStudy: () => void
   onScope: (s: 'song' | 'section') => void
   onSend: (prompt: string, scope?: 'song' | 'section') => void
   onCancel: () => void
@@ -19,7 +24,7 @@ const SECTION_IDEAS = ['Make the drums busier', 'Add a counter-melody', 'Make it
 const SONG_IDEAS = ['Make the last chorus bigger', 'Add a bridge', 'Shorten the intro', 'More space for my voice']
 const GROW = 'Turn this loop into a full song'
 
-export function ChatPanel({ turns, busy, progress, scope, sectionName, isLoop, onScope, onSend, onCancel }: Props) {
+export function ChatPanel({ turns, busy, progress, scope, sectionName, isLoop, study, onForgetStudy, onScope, onSend, onCancel }: Props) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
 
@@ -55,6 +60,7 @@ export function ChatPanel({ turns, busy, progress, scope, sectionName, isLoop, o
             <button className="link" onClick={onCancel}>Cancel</button>
           </div>
         )}
+        {study && !busy && <StudyCard study={study} onForget={onForgetStudy} />}
         <div ref={end} />
       </div>
 

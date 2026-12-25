@@ -5,6 +5,7 @@
 
 import type { AiContext, StructuredCall, StructuredResult } from './claude'
 import { isStrict, matchesSchema } from './schema'
+import type { Source } from './sources'
 
 export type TokenResult = { ok: true; token: string } | { ok: false; error: string }
 
@@ -44,15 +45,18 @@ type Content = StructuredCall['messages'][number]['content']
 const textOf = (content: Content) =>
   typeof content === 'string' ? content : (content ?? []).flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n\n')
 
+/** Instructions for an answer whose shape can't be enforced on the way. */
+export const jsonOnly = (system: string, schema: unknown) =>
+  `${system}\n\nAnswer with a single JSON object and nothing else: no introduction, no code fences. It must match this JSON Schema:\n${JSON.stringify(schema)}`
+
 export function requestBody(model: string, c: StructuredCall, leaveOut: ReadonlySet<string> = new Set()): Record<string, unknown> {
   const plain = leaveOut.has(`${model} text`)
   return {
     model,
     store: false,
     stream: true,
-    instructions: plain
-      ? `${c.system}\n\nAnswer with a single JSON object and nothing else: no introduction, no code fences. It must match this JSON Schema:\n${JSON.stringify(c.schema)}`
-      : c.system,
+    instructions: plain ? jsonOnly(c.system, c.schema) : c.system,
+    ...(c.searches ? { tools: [{ type: 'web_search' }], tool_choice: 'auto' } : {}),
     input: c.messages.map((m) => ({ role: m.role, content: textOf(m.content) })),
     ...(leaveOut.has(`${model} reasoning`) ? {} : { reasoning: { effort: c.effort ?? 'medium' } }),
     ...(plain ? {} : { text: { format: { type: 'json_schema', name: 'answer', strict: isStrict(c.schema), schema: c.schema } } })
@@ -162,17 +166,22 @@ export async function openai({ auth, onProgress, signal }: AiContext<ChatGptAuth
 async function readAnswer(body: ReadableStream<Uint8Array>, c: StructuredCall, onProgress: (n: number) => void, auth: ChatGptAuth): Promise<StructuredResult | 'mismatch'> {
   let text = ''
   let declined = false
+  const sources: Source[] = []
   try {
     for await (const e of events(body)) {
       const response = (e.response ?? {}) as Record<string, unknown>
       if (e.type === 'response.output_text.delta') {
         text += str(e.delta)
         onProgress(text.length)
+      } else if (e.type === 'response.output_text.annotation.added') {
+        const a = (e.annotation ?? {}) as Record<string, unknown>
+        if (a.type === 'url_citation' && str(a.url)) sources.push({ title: str(a.title), url: str(a.url) })
       } else if (e.type === 'response.refusal.delta' || e.type === 'response.refusal.done') {
         declined = true
       } else if (e.type === 'response.completed') {
         if (declined) return { ok: false, error: 'ChatGPT declined this request. Try rephrasing it.' }
-        return checked(text, c.schema)
+        const answer = checked(text, c.schema)
+        return answer !== 'mismatch' && answer.ok && sources.length ? { ...answer, sources } : answer
       } else if (e.type === 'response.incomplete') {
         const why = str((response.incomplete_details as Record<string, unknown> | null)?.reason)
         return { ok: false, error: why === 'content_filter' ? 'ChatGPT declined this request. Try rephrasing it.' : (c.tooLongMessage ?? 'The answer was too long to finish.') }

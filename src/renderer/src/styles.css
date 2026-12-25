@@ -138,6 +138,18 @@ button.lcd { gap: 14px; border-style: dashed; font-weight: 400; font-variant-num
 .bubble.assistant { align-self: flex-start; border: 1.5px solid var(--blue); border-bottom-left-radius: 0; }
 .bubble.error { border-color: var(--red); color: var(--red); }
 .bubble.pending { display: flex; align-items: center; gap: 9px; }
+.study { margin-top: 4px; padding: 9px 13px; border: 1.5px dashed var(--hair); border-radius: 7px; font-size: 14px; overflow-wrap: anywhere; }
+.study summary { cursor: pointer; font-weight: 700; }
+.study ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.study-songs strong { margin-right: 8px; }
+.study p { margin: 2px 0 0; }
+.study h4 { margin: 14px 0 0; font: 17px/1.2 var(--display); }
+.study ul.study-habits { gap: 5px; }
+.study-habits li { padding-left: 12px; text-indent: -12px; }
+.study-habits li::before { content: '– '; }
+.study p.study-from { margin-top: 12px; font-size: 13px; color: var(--soft); }
+.study-from .link { padding: 0; }
+
 /* Waiting is a reel turning. */
 .spinner { display: inline-block; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; border: 4px dotted var(--pink); animation: spin 1.6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
