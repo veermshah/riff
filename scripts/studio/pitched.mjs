@@ -74,8 +74,8 @@ function linedUp([l, r], m) {
 async function grand(m, layer) {
   const from = nearest(PIANO_NOTES, m)
   const ch = starting(decode(await source(`salamander:Samples/${pianoName(from)}v${[3, 9, 14][layer]}.flac`), 12))
-  // The recordings differ less than a piano does in a room; lean on the difference a little.
-  return chain(starting(linedUp(tuned(ch, from, m, 0.35), m)), ['high', 2000, 0.6, [-8, -2, 1.5][layer]])
+  // A piano on a record is brighter than one in a room, and brighter still when it is played hard.
+  return chain(starting(linedUp(tuned(ch, from, m, 0.35), m)), ['high', 2600, 0.6, [-1, 4, 6][layer]], ['peak', 320, 0.8, -1.5])
 }
 
 const FELT_NOTES = Array.from({ length: 45 }, (_, i) => 21 + i * 2)
@@ -177,11 +177,11 @@ const MARTIN = { 40: '_E2', 43: '_G2', 46: 'Bb2', 49: 'Db3', 52: '_E3', 55: '_G3
 async function folk(m, layer) {
   const file = await source(`martin:Discord GM/Melodic/026-Acoustic Guitar (steel)/MartinGM2_${String(m).padStart(3, '0')}_${MARTIN[m]}_1.wav`)
   const whole = tuned(starting(ringOn(decode(file), loopIn(file), along([[40, 6.5], [64, 5], [83, 3]], m))), m, m)
-  const body = chain(whole, ['highpass', 70, 0.7], ['peak', 190, 1, -1.5], ['high', 7000, 0.7, 2])
+  const body = chain(whole, ['highpass', 75, 0.7], ['peak', 200, 0.9, -3], ['high', 3200, 0.6, 4.5], ['high', 8000, 0.7, 4])
   if (layer) return body
-  // It was only recorded at one strength. Fingers instead of a pick: a slower start and less of the top.
-  const soft = along([[40, 1700], [64, 2600], [83, 3800]], m)
-  return shape(chain(body, ['lowpass', soft, 0.5], ['high', soft * 1.6, 0.7, -5]), (t) => 1 - 0.35 * Math.exp(-t / 0.012))
+  // It was only recorded at one strength. Fingers instead of a pick: a slower start and a little less of the top.
+  const soft = along([[40, 1700], [64, 2400], [83, 3600]], m)
+  return shape(chain(body, ['high', soft, 0.6, -5]), (t) => 1 - 0.3 * Math.exp(-t / 0.01))
 }
 
 const GROWLY = Object.fromEntries('db2 e2 gb2 a2 c3 eb3 gb3 a3 c4 eb4 gb4 a4 c5'.split(' ').map((n) => [midi(n, 5), n]))

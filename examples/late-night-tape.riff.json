@@ -8,9 +8,19 @@
     {
       "id": "drums",
       "name": "Drums",
-      "instrument": "drums",
-      "volume": 0.85,
+      "instrument": "kit-lofi",
+      "volume": 0.841,
       "muted": false,
+      "mix": {
+        "comp": 0.32,
+        "reverb": 0.08,
+        "drive": 0.15,
+        "tape": 0.12
+      },
+      "feel": {
+        "loose": 0.25,
+        "late": 0.1
+      },
       "notes": [
         {
           "pitch": "kick",
@@ -173,15 +183,49 @@
           "start": 30,
           "length": 1,
           "velocity": 0.6
+        },
+        {
+          "pitch": "snare",
+          "start": 9,
+          "length": 1,
+          "velocity": 0.22
+        },
+        {
+          "pitch": "snare",
+          "start": 15,
+          "length": 1,
+          "velocity": 0.18
+        },
+        {
+          "pitch": "snare",
+          "start": 25,
+          "length": 1,
+          "velocity": 0.22
+        },
+        {
+          "pitch": "snare",
+          "start": 31,
+          "length": 1,
+          "velocity": 0.28
         }
       ]
     },
     {
       "id": "bass",
       "name": "Bass",
-      "instrument": "bass",
-      "volume": 0.8,
+      "instrument": "studio-bass",
+      "volume": 0.786,
       "muted": false,
+      "mix": {
+        "lowCut": 30,
+        "comp": 0.45,
+        "drive": 0.18,
+        "duck": 0.25
+      },
+      "feel": {
+        "loose": 0.2,
+        "late": 0.12
+      },
       "notes": [
         {
           "pitch": "A1",
@@ -236,9 +280,21 @@
     {
       "id": "keys",
       "name": "Rhodes",
-      "instrument": "keys",
-      "volume": 0.6,
+      "instrument": "rhodes",
+      "volume": 0.246,
       "muted": false,
+      "mix": {
+        "pan": -0.28,
+        "lowCut": 110,
+        "comp": 0.15,
+        "reverb": 0.22,
+        "width": 0.3,
+        "tape": 0.3
+      },
+      "feel": {
+        "loose": 0.25,
+        "late": 0.15
+      },
       "notes": [
         {
           "pitch": "A3",
@@ -341,9 +397,20 @@
     {
       "id": "lead",
       "name": "Melody",
-      "instrument": "pluck",
-      "volume": 0.55,
+      "instrument": "glass-bells",
+      "volume": 0.36,
       "muted": false,
+      "mix": {
+        "pan": 0.2,
+        "lowCut": 170,
+        "reverb": 0.35,
+        "delay": 0.3,
+        "highCut": 10402,
+        "tape": 0.2
+      },
+      "feel": {
+        "loose": 0.2
+      },
       "notes": [
         {
           "pitch": "E5",

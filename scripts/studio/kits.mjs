@@ -154,7 +154,7 @@ const garage = {
     const top = await rusty('snare_14/center/top/sn_center', v, take)
     const under = await rusty('snare_14/center/btm/sn_center', v, take)
     const room = await rusty('snare_14/center/oh/sn_center', v, take)
-    const close = chain(mix([top, 1 / peak(top)], [alongside(top, under), 0.6 / peak(under)]), ['highpass', 120, 0.7], ['high', 3500, 0.7, [0, 4, 7][layer]])
+    const close = chain(mix([top, 1 / peak(top)], [alongside(top, under), 0.85 / peak(under)]), ['highpass', 120, 0.7], ['peak', 420, 0.9, -3], ['high', 3500, 0.7, [3, 7, 10][layer]])
     return trim(drive(mix([close, 0.8 / peak(close)], [roomy(room, 4), 0.75]), curve(1.3)), 0.5, 0.18)
   },
   async hat(layer, take) {
@@ -290,7 +290,7 @@ const pop = {
     const real = await rusty('snare_14/center/top/sn_center', [4, 6, 9][layer], take)
     const under = await rusty('snare_14/center/btm/sn_center', [4, 6, 9][layer], take)
     const crowd = decode(await source(`vcsl:Idiophones/Struck Idiophones/Claps/Clap_rr${[2, 3][take]}.wav`))
-    const drum = trim(chain(mix([real, 1 / peak(real)], [alongside(real, under), 0.8 / peak(under)]), ['highpass', 130, 0.7], ['peak', 215, 1, 4], ['peak', 700, 0.8, -4], ['high', 5000, 0.7, [0, 4, 7][layer]]), 0.25, 0.07)
+    const drum = trim(chain(mix([real, 1 / peak(real)], [alongside(real, under), 1 / peak(under)]), ['highpass', 130, 0.7], ['peak', 215, 1, 4], ['peak', 700, 0.8, -5], ['high', 4200, 0.7, [4, 8, 12][layer]]), 0.25, 0.07)
     const claps = trim(filter(crowd, 'highpass', 700), 0.2, 0.05)
     const both = mix([drum, 1 / peak(drum)], [claps, [0.3, 0.5, 0.65][layer] / peak(claps), 0.002])
     return trim(drive(gated(both, 0.17, [0.2, 0.3, 0.36][layer], 700 + take * 2), curve(1.4)), 0.3, 0.2)

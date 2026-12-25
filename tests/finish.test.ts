@@ -46,6 +46,14 @@ describe('where an instrument starts', () => {
   })
 })
 
+describe('studio instruments', () => {
+  it('come with some room, and stay dry when that was asked for', () => {
+    expect(partMix({ instrument: 'chamber-strings' }).reverb).toBeGreaterThan(0)
+    const { mix } = startingSound(part('Pad', 'dark-pad'), { room: 0 })
+    expect(partMix({ instrument: 'dark-pad', mix }).reverb).toBe(0)
+  })
+})
+
 describe('balanced', () => {
   const song = () => normalizeProject(fromLoop({
     bars: 1, tracks: [
@@ -80,6 +88,11 @@ describe('balanced', () => {
     const p = song()
     p.parts[2] = { ...p.parts[2], volume: 0.4 }
     expect(level(balanced(p, loud, ['d', 'b', 'k', 'q']), 'k')).toBeCloseTo(-27.9, 0)
+  })
+  it('holds an 808 back, because its lowest notes barely count in LUFS', () => {
+    const p = song()
+    p.parts[1] = { ...p.parts[1], instrument: 'sub-808' }
+    expect(level(balanced(p, loud, ['d', 'b', 'k', 'q']), 'b')).toBeCloseTo(-24, 0)
   })
   it('skips what makes no sound', () => {
     const p = song()

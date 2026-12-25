@@ -111,6 +111,8 @@ export function startingSound(part: { name: string; instrument: InstrumentId }, 
 
 /** How loud each job sits, in LUFS where it plays the most. The singer ends up on top, around -16. */
 const LEVEL: Record<Job, number> = { drums: -20, bass: -21.5, guide: -21, color: -25, chords: -25.5, pad: -29 }
+/** LUFS hardly counts what lies below 50 Hz, so an 808 is louder than it measures. */
+const UNHEARD: Partial<Record<InstrumentId, number>> = { 'sub-808': -2.5 }
 
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0
 const db = (v: number) => 20 * Math.log10(Math.max(v, 1e-4))
@@ -123,7 +125,7 @@ const db = (v: number) => 20 * Math.log10(Math.max(v, 1e-4))
 export function balanced(p: Project, loud: ReadonlyMap<string, number>, which: readonly string[]): Project {
   const heard = p.parts.filter((x) => Number.isFinite(loud.get(x.id) ?? NaN))
   const all = (id: string) => Object.values(Object.fromEntries(p.sections.flatMap((s) => (s.notes[id] ? [[s.id, s.notes[id]]] : [])))).flat()
-  const goal = new Map(heard.map((x) => [x.id, LEVEL[jobOf(x, all(x.id))]]))
+  const goal = new Map(heard.map((x) => [x.id, LEVEL[jobOf(x, all(x.id))] + (UNHEARD[x.instrument] ?? 0)]))
   const mine = heard.filter((x) => which.includes(x.id))
   const rest = heard.filter((x) => !which.includes(x.id) && !x.muted)
   // Newcomers join the level the others are at.
