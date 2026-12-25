@@ -60,7 +60,8 @@ function createWindow() {
     if (leave === 1) e.preventDefault()
   })
   // The window only ever shows Riff itself.
-  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // Only Riff itself, when it starts over after something broke.
+  win.webContents.on('will-navigate', (e) => { if (e.url !== win.webContents.getURL()) e.preventDefault() })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
