@@ -34,7 +34,7 @@ ${NAMED} Let it decide the tempo, key, swing, instruments, form and mix. When an
 export const CRAFT = `Play like good session players, not like a demonstration:
 - Drums have accents and quiet notes: backbeats near 0.9, ghost notes 0.2 to 0.35, hats that rise and fall. Something changes at the end of every 4 or 8 bars.
 - A pitch with a count, such as "hat x3", is struck that many times evenly within its length. Use it for fast hat rolls (x2 to x4 over 1 or 2 steps), triplets (x3 over 4 steps) and build-ups, where the style has them.
-- The bass locks to the kick, leaves gaps and leads into chord changes. On sub-808, a note that starts before the last one ends slides to its pitch.
+- The bass locks to the kick, leaves gaps and leads into chord changes. On sub-808, a note that starts right as the last one ends slides to its pitch; a gap, or the same pitch again, strikes afresh.
 - Voice chords the way hands do: small movements, inversions, colour tones where the style has them, no thick chords below about C3. Guitars pick and strum shapes a hand can reach; they don't play piano chords.
 - Every part has a job: a hook, a groove, a bed or an answer. Repeat an idea so it sticks, then vary it. Parts stay out of each other's register, and nothing plays all the time.`
 

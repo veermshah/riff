@@ -52,8 +52,14 @@ export function normalizeMix(raw: unknown): Partial<ChannelMix> | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
-/** The full settings of an instrument; pads come with a wash of reverb. */
-export const partMix = (p: { instrument: string; mix?: Partial<ChannelMix> }): ChannelMix => ({ ...FLAT, reverb: p.instrument === 'pad' ? 1 : 0, ...p.mix })
+/** Reverb that instruments come with, where a dry one would sound unfinished. */
+const ROOM: Readonly<Record<string, number>> = {
+  pad: 1, 'dark-pad': 0.4, 'chamber-strings': 0.35, 'glass-bells': 0.3, 'warm-poly': 0.2, 'soft-lead': 0.2,
+  'studio-piano': 0.15, 'felt-piano': 0.15, 'indie-guitar': 0.15, 'folk-guitar': 0.12, rhodes: 0.12, 'crunch-guitar': 0.1
+}
+
+/** The full settings of an instrument. */
+export const partMix = (p: { instrument: string; mix?: Partial<ChannelMix> }): ChannelMix => ({ ...FLAT, reverb: ROOM[p.instrument] ?? 0, ...p.mix })
 
 /** The full settings of an audio lane; voices get a little room so they sit in the mix. */
 export const laneMix = (l: { kind: 'vocal' | 'music'; mix?: Partial<ChannelMix> }): ChannelMix => ({ ...FLAT, reverb: l.kind === 'vocal' ? 0.5 : 0, ...l.mix })

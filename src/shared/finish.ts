@@ -1,6 +1,6 @@
 import { normalizeFeel, type Feel } from './feel'
 import { instrumentDef, type InstrumentId } from './instruments'
-import { FLAT, normalizeMix, type ChannelMix } from './mixer'
+import { normalizeMix, partMix, type ChannelMix } from './mixer'
 import type { Part, Project } from './project'
 import { clamp, num, type Note } from './song'
 import { isMelodyPart } from './vocals/tune'
@@ -100,7 +100,8 @@ export function startingSound(part: { name: string; instrument: InstrumentId }, 
   for (const [k, most] of Object.entries(MOST[job] ?? {}) as [keyof ChannelMix, number][]) if ((mix[k] ?? 0) > most) mix[k] = most
   const real = instrumentDef(part.instrument).kind !== 'synth' && !/808|house|electro|trap|pop kit/i.test(instrumentDef(part.instrument).label)
   const feel = job === 'guide' ? undefined : normalizeFeel({ loose: wish.loose ?? (real ? 0.25 : 0.06), late: wish.late ?? 0 })
-  const kept = Object.fromEntries(Object.entries(normalizeMix(mix) ?? {}).filter(([k, v]) => v !== FLAT[k as keyof ChannelMix]).map(([k, v]) => [k, round(v)]))
+  const plain = partMix({ instrument: part.instrument })
+  const kept = Object.fromEntries(Object.entries(normalizeMix(mix) ?? {}).filter(([k, v]) => v !== plain[k as keyof ChannelMix]).map(([k, v]) => [k, round(v)]))
   return { ...(Object.keys(kept).length ? { mix: kept } : {}), ...(feel ? { feel } : {}) }
 }
 

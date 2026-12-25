@@ -54,8 +54,9 @@ How the studio works:
 - Each track is one instrument, chosen by id from this list (name and comfortable range in brackets; * marks the best-sounding ones and isn't part of the id):
 ${instrumentGuide()}
 - Drum kit tracks (everything under Drums) use the sound names ${DRUM_SOUNDS.join(', ')} as pitches; every other instrument uses pitches like "C3". Instruments under Bass play one note at a time.
-- Pick instruments that suit the style: real ones (piano, guitars, upright-bass, strings, brass, acoustic kits) for acoustic, jazz, soul, folk and cinematic music; the synths, electronic basses and electronic kits for electronic styles. The original synths (drums, bass, lead, pad, pluck, keys) are always fine. Keep an existing track's instrument unless the musician asks for a different sound.
-- Recorded instruments ring for about 3 seconds per note, so for chords held longer than that, strike them again each bar.
+- Pick instruments that suit the style: real ones (piano, guitars, upright-bass, strings, brass, acoustic kits) for acoustic, jazz, soul, folk and cinematic music; the synths, electronic basses and electronic kits for electronic styles. When one with a * fits the style, choose it. Keep an existing track's instrument unless the musician asks for a different sound.
+- Recorded instruments die away like real ones: after about 3 seconds, or 5 for those with a *. Strike chords held longer than that again each bar. chamber-strings holds a note for as long as it lasts.
+- Instruments with a * change their tone with loudness, not only their level: velocity up to 0.5 is soft and dark, above 0.8 hard and bright. Use the whole range.
 - Use a handful of tracks (typically 3-6), each with a clear role.
 
 Some tracks may be marked LOCKED: the musician played them by hand. Never change a locked track's notes; return it exactly as given (same name, instrument and notes) and write the other parts to fit it: match its harmony, rhythm and register, and avoid clashing with it.

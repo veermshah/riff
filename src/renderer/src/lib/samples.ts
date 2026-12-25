@@ -1,6 +1,6 @@
 import * as Tone from 'tone'
 import type { DrumSound } from '@shared/song'
-import { instrumentDef, sampleNoteName, sampleNotes, type KitDef, type SampledDef } from '@shared/instruments'
+import { instrumentDef, sampleFiles, sampleNoteName, sampleNotes, type InstrumentDef, type KitDef, type SampledDef } from '@shared/instruments'
 
 // Loads sample files on demand, once per instrument, and keeps the decoded
 // audio for the rest of the session. Files are served next to the app
@@ -9,9 +9,10 @@ import { instrumentDef, sampleNoteName, sampleNotes, type KitDef, type SampledDe
 
 export type SampleSet = Record<string, AudioBuffer> // note name ("Eb4") -> audio
 export type KitSet = Partial<Record<DrumSound, AudioBuffer>>
+export type FileSet = Record<string, AudioBuffer> // file ("rhodes/G3-2.mp3") -> audio
 
-const sampleSets = new Map<string, Promise<SampleSet>>()
-const ready = new Map<string, SampleSet | KitSet>()
+const sampleSets = new Map<string, Promise<SampleSet | KitSet | FileSet>>()
+const ready = new Map<string, SampleSet | KitSet | FileSet>()
 const files = new Map<string, Promise<AudioBuffer>>()
 
 export const sampleUrl = (path: string) => new URL(`samples/${path}`, document.baseURI).href
@@ -41,16 +42,22 @@ function loadKit(def: KitDef): Promise<KitSet> {
   )
 }
 
+/** The studio instruments: many files each, looked up by name when a note is played. */
+function loadFiles(def: InstrumentDef): Promise<FileSet> {
+  const names = sampleFiles(def)
+  return Promise.all(names.map(loadFile)).then((buffers) => Object.fromEntries(names.map((n, i) => [n, buffers[i]])))
+}
+
 /**
  * Start loading an instrument's samples (no-op for synths). Resolves when
  * they're ready; rejects if a file couldn't be fetched.
  */
 export function loadInstrument(id: string): Promise<void> {
   const def = instrumentDef(id)
-  if (def.kind === 'synth' || (def.kind === 'kit' && !def.sounds)) return Promise.resolve()
+  if (!needsSamples(id)) return Promise.resolve()
   let p = sampleSets.get(def.id)
   if (!p) {
-    p = def.kind === 'sampled' ? loadSampled(def) : loadKit(def)
+    p = def.kind === 'sampled' ? loadSampled(def) : def.kind === 'kit' ? loadKit(def) : loadFiles(def)
     p.then((set) => ready.set(def.id, set)).catch((err) => {
       sampleSets.delete(def.id)
       console.warn(`Could not load the ${def.label} samples`, err)
@@ -61,11 +68,11 @@ export function loadInstrument(id: string): Promise<void> {
 }
 
 /** The decoded samples if they've finished loading, else undefined. */
-export function loadedSamples(id: string): SampleSet | KitSet | undefined {
+export function loadedSamples(id: string): SampleSet | KitSet | FileSet | undefined {
   return ready.get(instrumentDef(id).id)
 }
 
 export const needsSamples = (id: string) => {
   const def = instrumentDef(id)
-  return def.kind === 'sampled' || (def.kind === 'kit' && def.sounds !== null)
+  return def.kind !== 'synth' && !(def.kind === 'kit' && def.sounds === null)
 }

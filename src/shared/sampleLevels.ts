@@ -70,5 +70,13 @@ export const SAMPLE_GAIN_DB: Record<string, number> = {
   'sitar': 18.1,
   'koto': 17.6,
   'banjo': 14.6,
-  'shakuhachi': 8.9
+  'shakuhachi': 8.9,
+  'studio-bass': 2,
+  'studio-piano': 2,
+  'felt-piano': 2,
+  'rhodes': 2,
+  'indie-guitar': 2,
+  'crunch-guitar': 2,
+  'folk-guitar': 2,
+  'chamber-strings': 2
 }

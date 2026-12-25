@@ -66,7 +66,7 @@ const OTHERS = [
   { name: 'Permanent Marker (font)', licence: 'Apache-2.0', link: 'https://fonts.google.com/specimen/Permanent+Marker', own: 'By Font Diner.' },
   {
     name: 'Fluid (R3) General MIDI SoundFont', licence: 'MIT', link: 'https://github.com/gleitz/midi-js-soundfonts',
-    note: 'Every sampled instrument except the drum kits.', own: 'Copyright (c) 2000-2002, 2008 Frank Wen'
+    note: 'The recorded instruments that are not listed below.', own: 'Copyright (c) 2000-2002, 2008 Frank Wen'
   },
   {
     name: 'midi-js-soundfonts', licence: 'CC-BY-3.0', link: 'https://github.com/gleitz/midi-js-soundfonts',
@@ -74,7 +74,35 @@ const OTHERS = [
   },
   {
     name: 'Sonic Pi samples', licence: 'CC0-1.0', link: 'https://github.com/sonic-pi-net/sonic-pi/tree/main/etc/samples',
-    note: 'The drum kits, given to the public domain by their makers on freesound.org. Converted to mono WAV, levelled and shortened.'
+    note: 'The older drum kits, given to the public domain by their makers on freesound.org. Converted to mono WAV, levelled and shortened.'
+  },
+  {
+    name: 'Salamander Grand Piano V3', licence: 'CC-BY-3.0', link: 'https://github.com/sfzinstruments/SalamanderGrandPiano',
+    note: 'The Studio Piano, by Alexander Holm. Shortened, tuned, levelled and changed in tone, under https://creativecommons.org/licenses/by/3.0/'
+  },
+  {
+    name: 'jRhodes3d', licence: 'CC-BY-4.0', link: 'https://github.com/sfzinstruments/jlearman.jRhodes3d',
+    note: 'The Rhodes, by Jeff Learman. Shortened, levelled and changed in tone, under https://creativecommons.org/licenses/by/4.0/'
+  },
+  {
+    name: 'DRSKit 2.1', licence: 'CC-BY-4.0', link: 'https://drumgizmo.org/wiki/doku.php?id=kits:drskit',
+    note: 'The Studio Kit, by the DrumGizmo team and DRSDrums. Mixed, shortened, levelled and changed in tone, under https://creativecommons.org/licenses/by/4.0/'
+  },
+  {
+    name: 'VS Chamber Orchestra: Community Edition and Versilian Community Sample Library', licence: 'CC0-1.0', link: 'https://github.com/sgossner/VSCO-2-CE and https://github.com/sgossner/VCSL',
+    note: 'The Chamber Strings, the Felt Piano and the claps, by Sam Gossner, Simon Dalzell and Versilian Studios. Changed by Riff.'
+  },
+  {
+    name: 'Karoryfer Lecolds sample libraries', licence: 'CC0-1.0', link: 'https://github.com/sfzinstruments',
+    note: 'Growlybass, Emilyguitar, Black And Green Guitars and Big Rusty Drums: the Studio Bass, the Indie and Crunch Guitars and the Garage and Pop Kits. Changed by Riff.'
+  },
+  {
+    name: 'Virtuosity Drums', licence: 'CC0-1.0', link: 'https://github.com/sfzinstruments/virtuosity_drums',
+    note: 'The Dusty Kit and the cowbells, by Versilian Studios, Karoryfer Lecolds and Austin McMahon. Changed by Riff.'
+  },
+  {
+    name: 'Martin HD-28 samples from the Discord SFZ GM Bank', licence: 'CC0-1.0', link: 'https://github.com/sfzinstruments/Discord-SFZ-GM-Bank',
+    note: 'The Folk Guitar, by Jeff Learman. Changed by Riff.'
   },
   {
     name: 'The CMU Pronouncing Dictionary', licence: 'BSD-2-Clause', link: 'https://github.com/cmusphinx/cmudict',

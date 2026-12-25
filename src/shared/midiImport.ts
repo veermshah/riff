@@ -169,16 +169,17 @@ export function guessKey(weights: number[]): string {
 export function instrumentFor(program: number, lowest = false): InstrumentId {
   const melodic = CATALOG.filter((d) => d.role !== 'drums')
   const same = melodic.filter((d) => d.gm === program)
-  const exact = same.find((d) => d.kind === 'sampled') ?? same[0]
+  // The best recording there is. Synths differ too much from each other to swap one for a finer one.
+  const exact = same.find((d) => d.kind === 'layered') ?? same.find((d) => d.kind === 'sampled') ?? same.find((d) => !d.studio) ?? same[0]
   if (exact) return exact.id
   const family = melodic.filter((d) => d.gm >> 3 === program >> 3)
   const near = family.sort((a, b) => Math.abs(a.gm - program) - Math.abs(b.gm - program))[0]
   if (near) return near.id
-  return lowest ? 'finger-bass' : 'piano'
+  return lowest ? 'studio-bass' : 'studio-piano'
 }
 
 /** Drum kits have programs too: jazz and brushes, electronic, 808. */
-const kitFor = (program: number): InstrumentId => (program >= 32 && program < 48 ? 'kit-jazz' : program === 25 ? 'kit-808' : program === 24 ? 'kit-electro' : 'kit-acoustic')
+const kitFor = (program: number): InstrumentId => (program >= 32 && program < 48 ? 'kit-jazz' : program === 25 ? 'kit-808' : program === 24 ? 'kit-electro' : 'kit-studio')
 
 /** The nearest of Riff's ten drum sounds. */
 const DRUMS: Partial<Record<number, DrumSound>> = {

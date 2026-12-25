@@ -51,7 +51,7 @@ Fluid (R3) General MIDI SoundFont
 Licence: MIT
 https://github.com/gleitz/midi-js-soundfonts
 
-Every sampled instrument except the drum kits.
+The recorded instruments that are not listed below.
 
 Copyright (c) 2000-2002, 2008 Frank Wen
 
@@ -67,7 +67,56 @@ Sonic Pi samples
 Licence: CC0-1.0
 https://github.com/sonic-pi-net/sonic-pi/tree/main/etc/samples
 
-The drum kits, given to the public domain by their makers on freesound.org. Converted to mono WAV, levelled and shortened.
+The older drum kits, given to the public domain by their makers on freesound.org. Converted to mono WAV, levelled and shortened.
+
+------------------------------------------------------------------------------
+Salamander Grand Piano V3
+Licence: CC-BY-3.0
+https://github.com/sfzinstruments/SalamanderGrandPiano
+
+The Studio Piano, by Alexander Holm. Shortened, tuned, levelled and changed in tone, under https://creativecommons.org/licenses/by/3.0/
+
+------------------------------------------------------------------------------
+jRhodes3d
+Licence: CC-BY-4.0
+https://github.com/sfzinstruments/jlearman.jRhodes3d
+
+The Rhodes, by Jeff Learman. Shortened, levelled and changed in tone, under https://creativecommons.org/licenses/by/4.0/
+
+------------------------------------------------------------------------------
+DRSKit 2.1
+Licence: CC-BY-4.0
+https://drumgizmo.org/wiki/doku.php?id=kits:drskit
+
+The Studio Kit, by the DrumGizmo team and DRSDrums. Mixed, shortened, levelled and changed in tone, under https://creativecommons.org/licenses/by/4.0/
+
+------------------------------------------------------------------------------
+VS Chamber Orchestra: Community Edition and Versilian Community Sample Library
+Licence: CC0-1.0
+https://github.com/sgossner/VSCO-2-CE and https://github.com/sgossner/VCSL
+
+The Chamber Strings, the Felt Piano and the claps, by Sam Gossner, Simon Dalzell and Versilian Studios. Changed by Riff.
+
+------------------------------------------------------------------------------
+Karoryfer Lecolds sample libraries
+Licence: CC0-1.0
+https://github.com/sfzinstruments
+
+Growlybass, Emilyguitar, Black And Green Guitars and Big Rusty Drums: the Studio Bass, the Indie and Crunch Guitars and the Garage and Pop Kits. Changed by Riff.
+
+------------------------------------------------------------------------------
+Virtuosity Drums
+Licence: CC0-1.0
+https://github.com/sfzinstruments/virtuosity_drums
+
+The Dusty Kit and the cowbells, by Versilian Studios, Karoryfer Lecolds and Austin McMahon. Changed by Riff.
+
+------------------------------------------------------------------------------
+Martin HD-28 samples from the Discord SFZ GM Bank
+Licence: CC0-1.0
+https://github.com/sfzinstruments/Discord-SFZ-GM-Bank
+
+The Folk Guitar, by Jeff Learman. Changed by Riff.
 
 ------------------------------------------------------------------------------
 The CMU Pronouncing Dictionary

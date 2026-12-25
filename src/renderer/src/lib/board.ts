@@ -1,6 +1,6 @@
 import * as Tone from 'tone'
 import { roomImpulse } from '@shared/dsp/reverb'
-import { FLAT, laneMix, partMix, type ChannelMix } from '@shared/mixer'
+import { laneMix, partMix, type ChannelMix } from '@shared/mixer'
 import type { Lane, Part, Project } from '@shared/project'
 import { toBuffer } from './audio'
 import { loadWorklet } from './worklets'
@@ -218,7 +218,7 @@ export class Board {
   /** A channel outside the song, for trying out instruments. */
   scratch(id: string): Channel {
     const c = this.channel(`~${id}`)
-    c.set({ ...FLAT, reverb: id === 'pad' ? 1 : 0 }, 0.8, true)
+    c.set(partMix({ instrument: id }), 0.8, true)
     return c
   }
 
