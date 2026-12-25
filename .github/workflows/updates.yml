@@ -1,0 +1,40 @@
+# Does an installed Riff really update itself? Builds two versions, installs the
+# old one on a real Mac, Windows and Linux computer and lets it fetch the new
+# one from that same computer. Runs when anything about updating changes.
+name: Updates
+
+on:
+  push:
+    branches: ['**']
+    paths: [src/main/update.ts, src/main/newVersion.ts, src/shared/update.ts, src/shared/downloads.ts, scripts/try-update.mjs, scripts/open-app.mjs, electron-builder.yml, .github/workflows/updates.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the old version and let it update itself
+        shell: bash
+        env:
+          RIFF_UPDATE_FROM: http://127.0.0.1:4390
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node scripts/try-update.mjs

@@ -7,6 +7,8 @@ export default defineConfig({
   // no node_modules (electron-builder.yml leaves them out).
   main: {
     build: { externalizeDeps: false },
+    // Only for scripts/try-update.mjs: somewhere on this computer to update from instead of GitHub.
+    define: { __UPDATE_FROM__: JSON.stringify(process.env.RIFF_UPDATE_FROM ?? '') },
     resolve: { alias: { '@shared': resolve('src/shared') } }
   },
   preload: {

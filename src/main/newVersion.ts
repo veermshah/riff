@@ -2,20 +2,25 @@ import { app, net, shell } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NewVersion } from '@shared/appShell'
-import { isNewer, newestRelease, RELEASES_API, RELEASES_URL } from '@shared/downloads'
+import { isNewer, newestRelease, RELEASES_API, RELEASES_URL, type Release } from '@shared/downloads'
+import { updateFrom } from '@shared/update'
 import { emit, handle } from './desktop'
+import { clearUpdates, installed, prepare } from './update'
 
-// Once a day Riff asks GitHub whether there is a newer version and says so in
-// the window. It never downloads or installs anything: the app isn't signed,
-// so an update that installs itself couldn't be trusted.
+// Riff keeps itself up to date: it asks GitHub for a newer version when it
+// opens and every few hours, fetches it in the background, and puts it in when
+// the musician closes the app. Where it can't replace itself (a Debian package,
+// a folder it may not write to), it says so and links to the download.
 
-const DAY = 24 * 60 * 60 * 1000
+/** Set only in the builds that try out updating (scripts/try-update.mjs). */
+declare const __UPDATE_FROM__: string
+const TRYING = __UPDATE_FROM__
+
+const HOUR = 60 * 60 * 1000
+const EVERY = 4 * HOUR
 
 interface Stored {
   off?: boolean
-  /** When GitHub was last asked, in milliseconds. */
-  asked?: number
-  newest?: string
   skipped?: string
 }
 
@@ -34,44 +39,74 @@ function save(patch: Stored) {
   try {
     writeFileSync(path(), JSON.stringify({ ...load(), ...patch }))
   } catch {
-    // It only means asking again next time.
+    // It only means being told again.
   }
 }
 
-function news(): NewVersion | null {
-  const { off, newest, skipped } = load()
-  const current = app.getVersion()
-  return !off && newest && newest !== skipped && isNewer(newest, current) ? { version: newest, current } : null
+/** The newest release seen, and what puts it in place once it is here. */
+let found: { version: string; install: ((restart: boolean) => void) | null } | null = null
+let asking = false
+let restart = false
+
+const news = (): NewVersion | null =>
+  (found && found.version !== load().skipped ? { version: found.version, current: app.getVersion(), ready: !!found.install } : null)
+
+async function newest(): Promise<Release | null> {
+  const res = await net.fetch(TRYING ? `${TRYING}/releases.json` : RELEASES_API, { signal: AbortSignal.timeout(20_000), credentials: 'omit' })
+  const release = res.ok ? newestRelease(await res.json()) : null
+  return release && isNewer(release.version, app.getVersion()) ? release : null
 }
 
 async function ask() {
-  const { off, asked = 0 } = load()
-  // A clock that was once set ahead shouldn't silence this for years.
-  if (off || (Date.now() - asked < DAY && asked <= Date.now())) return
-  save({ asked: Date.now() })
+  if (asking || load().off) return
+  asking = true
   try {
-    const res = await net.fetch(RELEASES_API, { signal: AbortSignal.timeout(20_000), credentials: 'omit' })
-    if (!res.ok) return
-    const release = newestRelease(await res.json())
-    if (!release) return
-    save({ newest: release.version })
-    const found = news()
-    if (found) emit('version:found', found)
+    const release = await newest()
+    if (!release || (found?.version === release.version && found.install)) return
+    const update = updateFrom(release, installed(), TRYING || undefined)
+    const install = update && (await prepare(update).catch((err) => {
+      console.warn('No update this time:', err instanceof Error ? err.message : err)
+      return null
+    }))
+    found = { version: release.version, install }
+    const said = news()
+    if (said) emit('version:found', said)
   } catch {
-    // Offline, most likely. Tomorrow will do.
+    // Offline, most likely. It asks again in a few hours.
+  } finally {
+    asking = false
   }
 }
 
-export const looksDaily = () => !load().off
-export const setLooksDaily = (on: boolean) => save({ off: !on })
+export const staysCurrent = () => !load().off
+export const setStaysCurrent = (on: boolean) => {
+  save({ off: !on })
+  if (on) void ask()
+  // What was fetched stays out, too.
+  else found = null
+}
 export const openDownloads = () => void shell.openExternal(RELEASES_URL)
 
 export function watchForNewVersion() {
   if (!app.isPackaged) return
-  setTimeout(ask, 10_000)
-  setInterval(ask, 60 * 60 * 1000)
+  try { clearUpdates() } catch { /* tidied up next time */ }
+  setTimeout(ask, TRYING ? 500 : 10_000)
+  setInterval(ask, EVERY)
+  app.on('will-quit', () => {
+    try {
+      found?.install?.(restart)
+    } catch (err) {
+      console.warn('The new version could not be put in:', err instanceof Error ? err.message : err)
+    }
+  })
 }
 
 handle('version:new', news)
 handle('version:get', openDownloads)
-handle('version:skip', () => save({ skipped: load().newest }))
+handle('version:skip', () => save({ skipped: found?.version }))
+handle('version:restart', () => {
+  restart = true
+  app.quit()
+  // The musician may decide to stay, to save a song first.
+  setTimeout(() => { restart = false }, 10_000)
+})

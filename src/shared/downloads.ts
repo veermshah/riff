@@ -51,6 +51,8 @@ export interface Release {
   version: string
   /** Size in bytes of each file it has. */
   files: Record<string, number>
+  /** SHA-256 of each file, where GitHub gives one. */
+  digests?: Record<string, string>
 }
 
 /** The newest finished release in GitHub's answer, or null when there is none. */
@@ -62,10 +64,14 @@ export function newestRelease(answer: unknown): Release | null {
     const version = r.tag_name.replace(/^v/, '')
     if (!/^\d+\.\d+\.\d+$/.test(version) || (newest && !isNewer(version, newest.version))) continue
     const files: Record<string, number> = {}
-    for (const a of (Array.isArray(r.assets) ? r.assets : []) as { name?: unknown; size?: unknown }[]) {
-      if (typeof a?.name === 'string' && typeof a.size === 'number') files[a.name] = a.size
+    const digests: Record<string, string> = {}
+    for (const a of (Array.isArray(r.assets) ? r.assets : []) as { name?: unknown; size?: unknown; digest?: unknown }[]) {
+      if (typeof a?.name !== 'string' || typeof a.size !== 'number') continue
+      files[a.name] = a.size
+      const sha = /^sha256:([0-9a-f]{64})$/.exec(String(a.digest))?.[1]
+      if (sha) digests[a.name] = sha
     }
-    newest = { version, files }
+    newest = { version, files, ...(Object.keys(digests).length ? { digests } : {}) }
   }
   return newest
 }

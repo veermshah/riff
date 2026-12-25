@@ -9,6 +9,8 @@ export type MenuPick = 'save' | 'undo' | 'redo'
 export interface NewVersion {
   version: string
   current: string
+  /** It is on this computer, checked, and goes in when Riff closes. */
+  ready: boolean
 }
 
 declare module './desktop' {
@@ -20,6 +22,8 @@ declare module './desktop' {
     /** Open its download page in the browser. */
     'version:get'(): void
     'version:skip'(): void
+    /** Close Riff, put the new version in and open it again. */
+    'version:restart'(): void
   }
   interface DesktopEvents {
     /** There is something to fetch with `files:next`. */

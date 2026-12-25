@@ -20,7 +20,7 @@ Riff isn't signed, because certificates cost money every year, so your computer 
 - **Windows:** in the blue box, click **More info**, then **Run anyway**.
 - **Linux:** `sudo apt install ./Riff-linux-x64.deb`, or allow the AppImage to run as a program and open it.
 
-Each release has a `SHA256SUMS.txt`, so you can check that your download is the real file. The app looks once a day for a newer version and tells you; it never installs anything by itself. Double-clicking a `.riff` file opens it in Riff.
+Each release has a `SHA256SUMS.txt`, so you can check that your download is the real file. Riff keeps itself up to date: it fetches a new version from GitHub in the background, checks that it is byte for byte the file that was released, and puts it in when you close the app. Your songs stay where they are. On a Mac, macOS may ask again for the microphone or your keychain after an update, because Riff has no paid certificate. The Debian package tells you about new versions instead. You can turn updates off in the menu. Double-clicking a `.riff` file opens it in Riff.
 
 ### What works where
 
@@ -115,7 +115,7 @@ npm run pack         # a packed desktop app to try, in release/
 npm run dist         # installers for the system you are on, in release/
 ```
 
-To release a version, set it in `package.json`, push a tag like `v0.1.0`, and `.github/workflows/release.yml` builds all three systems into a draft release for you to check and publish.
+To release a version, raise it in `package.json` and merge. `.github/workflows/release.yml` builds all three systems, opens the app on each and plays a song, and publishes the release if that worked. Installed copies then update themselves; `scripts/try-update.mjs` tries that out from an old version to a new one.
 
 After adding or updating a dependency, run `npm run notices`: it rewrites the list of licences that ships with the app, and stops at any it doesn't know.
 
