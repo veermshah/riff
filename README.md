@@ -43,6 +43,10 @@ Riff itself costs nothing and has no paid parts. An Anthropic API key is billed 
 
 **Notebook.** Keep thoughts, lines and voice memos, or import text, Markdown and Word files. Pick some notes and Riff plans a song from them, with your own words marked as yours. Hum an idea and it becomes a melody in your song's key.
 
+**A song with a feel.** Say what you want in your own words, including "something like" an artist or a song you love. Riff works out what makes that music feel the way it does (the tempo, where the drums sit, the bass, the chords, the texture, the room) and writes a new song that way: never someone else's melody or words, and no names in the result. New songs come in already mixed, with every instrument's level set by measuring it.
+
+**Change anything.** Every note can be moved, stretched, rolled or made louder. Ask for one instrument to be busier, simpler or different and flip between its versions. In **Mix**, make a part looser or tighter, ahead of the beat or behind it, softer or harder, and give it grit, old tape, width, or a step back under the kick.
+
 **Lyrics.** Write a line or a verse and ask for the rest. Riff knows how many lines and syllables each section has room for, so the words fit the music. With **Keep my lines exactly** on (the default) it checks that your lines come back word for word. Nothing changes until you accept the draft.
 
 ## Sing
@@ -63,7 +67,7 @@ If your computer can't run it, there is a small free online demo run by a volunt
 
 ## Mix and export
 
-The **Mix** tab gives every track a fader, pan, meter, tone, compression, reverb and echo. Voices get presets, a noise gate and a de-esser. Riff masters your song to −14 LUFS with peaks under −1 dBTP, the level Spotify plays at, and lets you hear it first. Compare it, equally loud, with any song you like. Export WAV, FLAC, MP3, stems or MIDI, or start a song from a MIDI file.
+The **Mix** tab gives every track a fader, pan, meter, tone, compression, reverb, echo and color, and **Balance the instruments** sets their levels by listening to each one. Voices get presets, a noise gate and a de-esser. Riff masters your song to −14 LUFS with peaks under −1 dBTP, the level Spotify plays at, and lets you hear it first. Compare it, equally loud, with any song you like. Export WAV, FLAC, MP3, stems or MIDI, or start a song from a MIDI file.
 
 **Feedback** measures pitch, timing, voice level, loudness and song shape, and an AI turns that into a short list of what to fix, many with one click. It reads measurements and does not hear the song.
 
