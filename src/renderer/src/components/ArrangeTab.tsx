@@ -18,7 +18,7 @@ interface Props {
 }
 
 export const newPart = (name: string, locked = false): Track => ({
-  id: newId(), name, instrument: 'keys', volume: 0.8, muted: false, locked, notes: []
+  id: newId(), name, instrument: 'studio-piano', volume: 0.8, muted: false, locked, notes: []
 })
 
 /** The notes of one section, instrument by instrument, under a map of the whole song. */

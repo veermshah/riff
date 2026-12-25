@@ -23,7 +23,7 @@ describe('importMidiFile', () => {
     })
     const { project, notes } = importMidiFile(songToMidi(song), 'x')
     expect([project.title, project.bpm]).toEqual(['Round trip', 93])
-    expect(project.parts.map((p) => [p.name, p.instrument])).toEqual([['Beat', 'kit-acoustic'], ['Low', 'finger-bass'], ['Chords', 'piano']])
+    expect(project.parts.map((p) => [p.name, p.instrument])).toEqual([['Beat', 'kit-studio'], ['Low', 'studio-bass'], ['Chords', 'studio-piano']])
     const strip = (list: Note[]) => list.map((n) => [n.pitch, n.start, n.length])
     expect(flatten(project).tracks.map((t) => strip(t.notes))).toEqual(song.tracks.map((t) => strip(t.notes)))
     expect(notes).toContain('3 instruments')
@@ -39,7 +39,7 @@ describe('importMidiFile', () => {
     ]), 'My tune')
     expect(project.title).toBe('My tune')
     expect(project.key).toBe('C minor')
-    expect(project.parts.map((p) => p.instrument)).toEqual(['flute', 'finger-bass'])
+    expect(project.parts.map((p) => p.instrument)).toEqual(['flute', 'studio-bass'])
     expect(flatten(project).tracks[0].notes.map((n) => [n.pitch, n.start])).toEqual([['C5', 0], ['D5', 2]])
   })
 
@@ -76,6 +76,6 @@ it('hears the key of a scale', () => {
 })
 
 it('finds an instrument for every General MIDI program', () => {
-  expect([0, 26, 40, 73, 81].map((p) => instrumentFor(p))).toEqual(['piano', 'jazz-guitar', 'violin', 'flute', 'saw-lead'])
+  expect([0, 26, 40, 73, 81].map((p) => instrumentFor(p))).toEqual(['studio-piano', 'jazz-guitar', 'violin', 'flute', 'saw-lead'])
   for (let p = 0; p < 128; p++) expect(instrumentFor(p)).toBeTruthy()
 })

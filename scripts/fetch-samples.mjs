@@ -1,5 +1,6 @@
 // Downloads the instrument samples listed in src/shared/instruments.ts into
-// src/renderer/public/samples and measures their levels.
+// src/renderer/public/samples and measures the levels of every recorded
+// instrument. The studio instruments are built by scripts/studio-samples.mjs.
 //
 //   node scripts/fetch-samples.mjs
 //
@@ -85,6 +86,17 @@ for (const def of sampled) {
   const { rms, peak } = levels(join(out, def.sample, `${inst.sampleNoteName(ref)}.mp3`), 0.6)
   gains[def.id] = round1(Math.min(TARGET_RMS_DB - rms, MAX_PEAK_DB - peak))
   console.log(`${def.id.padEnd(18)} ${notes.length} notes  rms ${round1(rms)} peak ${round1(peak)} -> ${gains[def.id]} dB`)
+}
+
+// --- Studio instruments ------------------------------------------------------
+// Their files are there already. Measured the same way, at the strength an
+// ordinary note is played with.
+for (const def of inst.CATALOG.filter((d) => d.kind === 'layered')) {
+  const mid = (def.home[0] + def.home[1]) / 2
+  const ref = def.notes.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a))
+  const { rms, peak } = levels(join(out, inst.layerFile(def, ref, inst.strengthOf(0.8, def.layers))), 0.6)
+  gains[def.id] = round1(Math.min(TARGET_RMS_DB - rms, MAX_PEAK_DB - peak))
+  console.log(`${def.id.padEnd(18)} rms ${round1(rms)} peak ${round1(peak)} -> ${gains[def.id]} dB`)
 }
 
 writeFileSync(

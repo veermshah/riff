@@ -10,6 +10,7 @@ import { audioSeconds, fromBuffer } from './lib/audio'
 import { isCancelled } from './lib/audioJobs'
 import { isHeld, onHeld, putAudio, storeHeld } from './lib/audioStore'
 import { demoProject } from './lib/demo'
+import { loadInstrument } from './lib/samples'
 import { blankRecord, loadSong, saveSong, type SongRecord } from './lib/library'
 import { packProject, PROJECT_FILE, unpackProject } from './lib/projectFile'
 import { holdSong } from './lib/songLock'
@@ -289,7 +290,10 @@ export default function App({ record, hasLibrary, onOpen, startTab = 'arrange' }
     setTurns([])
     setSelected(p.parts[0]?.id ?? null)
     setTab('arrange')
-    setTimeout(() => void player.play(), 50)
+    // Sound has to be allowed within the click; the recordings may take a moment longer.
+    player.engine?.unlock()
+    const ready = Promise.all(p.parts.map((x) => loadInstrument(x.instrument))).catch(() => {})
+    void Promise.race([ready, new Promise((r) => setTimeout(r, 3000))]).then(() => setTimeout(() => void player.play(), 50))
   }
 
   const startBlank = () => {

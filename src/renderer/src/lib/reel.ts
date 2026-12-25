@@ -16,7 +16,7 @@ const ARCS: [number, number] = [222, 398]
 const LEAD = 452
 
 const MELODIC = new Set(['Mallets', 'Woodwinds', 'Voices', 'Brass'])
-const isMelody = (t: Track) => t.instrument === 'lead' || t.instrument === 'pluck' || MELODIC.has(instrumentDef(t.instrument).category)
+const isMelody = (t: Track) => ['lead', 'pluck', 'soft-lead', 'glass-bells'].includes(t.instrument) || MELODIC.has(instrumentDef(t.instrument).category)
 
 export interface ReelLook {
   cx: number
